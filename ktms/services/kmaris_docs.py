@@ -1294,20 +1294,20 @@ def incoterms_text(terms: Dict[str, Any]) -> str:
     return rule
 
 
-def _tbc(value: Any) -> str:
-    """아직 정해지지 않은 칸의 인쇄값 — 비었거나 옛 기본값 "TBD" 면 "TBC"(To Be Confirmed)."""
+def _tbd(value: Any) -> str:
+    """아직 정해지지 않은 칸의 인쇄값 — 비었으면 "TBD"(To Be Determined, K-MARIS PI 양식). 잠시 기본값이던 "TBC" 도 TBD 로."""
     text = str(value or "").strip()
-    return "TBC" if not text or text.upper() == "TBD" else text
+    return "TBD" if not text or text.upper() in ("TBC", "TBD") else text
 
 
 def _invoice_shipping_rows(data: Dict[str, Any], incoterms_label: str = "Incoterms",
                            tbc: bool = False) -> List[tuple]:
     """SHIPPING INFORMATION 블록의 공통 앞 네 줄 — 이름·순서는 입력 화면(7단계 각 탭)과 같다.
     마지막 줄(Packing·Currency·Country of Origin)은 문서마다 달라 각 문서가 덧붙인다.
-    tbc: Proforma Invoice 는 선적 전 문서라 Carrier·Place of Destination·ETD·ETA 가 비면 "TBC"."""
+    tbc: Proforma Invoice 는 선적 전 문서라 Carrier·Place of Destination·ETD·ETA 가 비면 "TBD"."""
     shipping = data.get("shipping", {}) or {}
     terms = data.get("terms", {}) or {}
-    fill = _tbc if tbc else (lambda v: v)
+    fill = _tbd if tbc else (lambda v: v)
     return [
         ("Vessel / IMO No.", _vessel_imo(shipping, data.get("vessel")), "Carrier", fill(shipping.get("carrier", ""))),
         ("Place of Departure", shipping.get("port_loading", ""),
