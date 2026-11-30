@@ -959,7 +959,8 @@ def _make_commercial_invoice_pdf(data: Dict[str, Any], company: Dict[str, Any]) 
     """
     s = _styles()
     shipping = data.get("shipping", {}) or {}
-    items = normalize_items(data.get("items", []))
+    # 미수 이월 줄은 품목표가 아니라 합계의 "Other" 줄로 간다(split_carry_items).
+    items = normalize_items(split_carry_items(data.get("items", []))[0])
     currency = (data.get("currency") or "USD").upper()
     consignee, buyer = doc_parties(data)
     money = pi_charges(data)
@@ -997,6 +998,13 @@ def _make_commercial_invoice_pdf(data: Dict[str, Any], company: Dict[str, Any]) 
 
     story.append(_invoice_item_table(form, data, items, currency, item_w, amount))
     story += _invoice_totals_tables(form, item_w, money, amount, merge_charges=True)
+    # CI 엔 Remark 입력 칸이 없다 — "Other" 줄이 있으면 그 내역을 REMARK 로 밝힌다.
+    ci_remark = carry_remark_lines(data)
+    if ci_remark:
+        note = Table([[form.p("\n".join(ci_remark))]], colWidths=[form.page_width])
+        note.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), .35, MID_GRAY),
+                                  ("VALIGN", (0, 0), (-1, -1), "TOP")] + form.CELL))
+        story += [Spacer(1, 3 * mm), form.band("REMARK"), note]
     story += [Spacer(1, 3 * mm), form.band("DECLARATION"),
               form.declaration("We hereby certify that this Commercial Invoice is true and correct."),
               Spacer(1, 2 * mm)]
@@ -1108,7 +1116,11 @@ def pi_charges(data: Dict[str, Any]) -> Dict[str, float]:
         except (TypeError, ValueError):
             return 0.0
 
-    subtotal = sum(_num(it.get("amount", 0)) for it in normalize_items(data.get("items", [])))
+    main, carry = split_carry_items(data.get("items", []))
+    subtotal = sum(_num(it.get("amount", 0)) for it in normalize_items(main))
+    # 지난 딜 미수를 이번에 함께 받는 줄(carry_ar_id) — 물품가가 아니라 VAT 아래 "Other" 한 줄.
+    # 이미 그 딜에서 세금이 매겨진 돈이라 이 문서의 할인·VAT 계산에 넣지 않는다.
+    other = sum(_num(it.get("amount", 0)) for it in normalize_items(carry))
     freight, packing, insurance = charge("freight"), charge("packing"), charge("insurance")
     # 총액 할인(양수 금액으로 저장) — 견적에서 깎아 준 금액. 소계 바로 다음에 뺀다.
     discount = abs(charge("discount"))
@@ -1119,8 +1131,33 @@ def pi_charges(data: Dict[str, Any]) -> Dict[str, float]:
     vat = taxable * rate
     return {
         "subtotal": subtotal, "discount": discount, "freight": freight, "packing": packing,
-        "insurance": insurance, "vat_rate": rate, "vat": vat, "total": taxable + vat,
+        "insurance": insurance, "vat_rate": rate, "vat": vat, "other": other,
+        "total": taxable + vat + other,
     }
+
+
+def split_carry_items(items: Any) -> tuple:
+    """송장 품목을 (물품 줄, 미수 이월 줄)로 가른다. 미수 이월 줄 = 다음 오더 때 받기로 한
+    지난 딜 청구분(carry_ar_id 표식). 품목표에는 싣지 않고 합계의 VAT 아래 "Other" 로 적는다.
+    문서에서 뺀 줄(excluded)은 normalize_items 가 거른다."""
+    main: List[Any] = []
+    carry: List[Any] = []
+    for it in items or []:
+        (carry if isinstance(it, dict) and it.get("carry_ar_id") else main).append(it)
+    return main, carry
+
+
+def carry_remark_lines(data: Dict[str, Any]) -> List[str]:
+    """CI 처럼 Remark 입력 칸이 없는 문서에서 "Other" 줄의 내역을 밝히는 글머리표 문장."""
+    _, carry = split_carry_items(data.get("items", []))
+    cur = (data.get("currency") or "USD").upper()
+    out = []
+    for it in normalize_items(carry):
+        amt = _num(it.get("amount", 0))
+        desc = str(it.get("description") or "Outstanding charge").strip()
+        txt = f"{amt:,.2f}"
+        out.append(f"• Other — {desc}: {cur} {txt[:-3] if txt.endswith('.00') else txt}")
+    return out
 
 
 def pi_doc_date(value: Any) -> str:
@@ -1292,6 +1329,8 @@ def _invoice_totals_tables(form: _DocForm, item_w: List[float], money: Dict[str,
         rows += [("Freight", money["freight"], "charge"), ("Packing", money["packing"], "charge"),
                  ("Insurance", money["insurance"], "charge")]
     rows.append(("VAT", money["vat"], "charge"))
+    if money.get("other"):
+        rows.append(("Other (see Remark)", money["other"], "charge_wide" if merge_charges else "charge"))
     # 4칸 격자: [No.~Part No.] [HS Code~Qty] [Unit Price] [Amount] — Excel A~D / E~F / G / H.
     # CI(merge_charges)는 작은 라벨 줄(Discount·부대비용·VAT)을 모두 E~G 폭으로 맞춘다.
     data_rows, style = [], [("LINEBEFORE", (0, 0), (0, -1), .35, MID_GRAY),
@@ -1534,7 +1573,7 @@ def _make_proforma_invoice_pdf(data: Dict[str, Any], company: Dict[str, Any]) ->
     """
     s = _styles()
     shipping = data.get("shipping", {}) or {}
-    items = normalize_items(data.get("items", []))
+    items = normalize_items(split_carry_items(data.get("items", []))[0])
     currency = (data.get("currency") or "USD").upper()
     _, buyer = doc_parties(data)
     money = pi_charges(data)

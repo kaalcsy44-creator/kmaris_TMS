@@ -19,7 +19,7 @@ from services.kmaris_docs import (
     normalize_items, calc_totals, _num, DOC_TITLES, doc_parties,
     packing_totals, consignee_mark_lines, sm_hidden, master_mark_line, multi_case, _dim_parts, cbm, _invoice_shipping_rows,
     PI_COLUMN_UNITS, PI_MIN_ITEM_ROWS, PL_COLUMN_UNITS, PL_MIN_ITEM_ROWS,
-    pi_decimals, doc_decimals, print_decimals, pi_charges, pi_doc_date, is_service_doc, service_info_rows,
+    pi_decimals, doc_decimals, print_decimals, pi_charges, pi_doc_date, split_carry_items, carry_remark_lines, is_service_doc, service_info_rows,
     SERVICE_PI_DECIMALS, cn_view, cn_contact_line, CN_MIN_ITEM_ROWS,
     is_option_row, item_row_plan, quote_no_header, quote_no_text, line_label, ALT_NOTE,
 )
@@ -445,8 +445,9 @@ def _invoice_sheet(data: Dict[str, Any], company: Dict[str, Any], title: str, sh
 
 def _invoice_items_and_totals(form: "_FormSheet", data: Dict[str, Any], r: int, currency: str,
                               merge_charges: bool = False):
-    """PI·CI 공통 품목표 + 합계 — 금액은 수식이라 받는 쪽에서 고쳐도 합계가 따라온다."""
-    items = normalize_items(data.get("items", []))
+    """PI·CI 공통 품목표 + 합계 — 금액은 수식이라 받는 쪽에서 고쳐도 합계가 따라온다.
+    미수 이월 줄(carry_ar_id)은 품목표에 싣지 않고 VAT 아래 "Other" 줄로 적는다(PDF 와 같다)."""
+    items = normalize_items(split_carry_items(data.get("items", []))[0])
     shipping = data.get("shipping", {}) or {}
     money = pi_charges(data)
     num_fmt = _invoice_money_format(currency, pi_decimals(currency, data))
@@ -511,9 +512,11 @@ def _invoice_items_and_totals(form: "_FormSheet", data: Dict[str, Any], r: int, 
         iref = total_line("Insurance", money["insurance"])
     # VAT 는 부대비용까지 더한 금액에 매긴다(입력 화면·PDF 와 같은 계산).
     vref = total_line("VAT", f"=({base}+{fref}+{pref}+{iref})*{money['vat_rate']}", label_from=lf)
+    # 지난 딜 미수를 함께 받는 몫 — 세금은 그 딜에서 이미 매겼으니 VAT 다음에 더한다.
+    oref = total_line("Other (see Remark)", money["other"], label_from=lf) if money.get("other") else "0"
     form.merge(r, 1, r, 7)
     form.put(r, 1, "TOTAL INVOICE VALUE", fill=form.lightblue, font=form.bold, align=form.center)
-    form.put(r, 8, f"={base}+{fref}+{pref}+{iref}+{vref}", fill=form.lightblue, font=form.bold,
+    form.put(r, 8, f"={base}+{fref}+{pref}+{iref}+{vref}+{oref}", fill=form.lightblue, font=form.bold,
              align=form.right, fmt=num_fmt)
     form.bd(r, 1, r, form.ncol)
     form.ws.row_dimensions[r].height = 18
@@ -568,6 +571,16 @@ def make_commercial_invoice_xlsx(
     ])
     r += 1
     r = _invoice_items_and_totals(form, data, r, currency, merge_charges=True)
+    # CI 엔 Remark 입력 칸이 없다 — "Other" 줄이 있으면 그 내역을 REMARK 로 밝힌다(PDF 와 같다).
+    ci_remark = carry_remark_lines(data)
+    if ci_remark:
+        r += 1
+        r = form.band(r, "REMARK")
+        form.cell(r, "full", "\n".join(ci_remark), font=form.normal, align=form.left)
+        form.bd(r, 1, r, form.ncol)
+        lines = sum(max(1, -(-len(x) // 95)) for x in ci_remark)
+        form.ws.row_dimensions[r].height = max(17.4, 14.5 * lines + 4)
+        r += 1
     last = _invoice_closing(form, company, r, "Commercial Invoice")
 
     form.page_setup(last)

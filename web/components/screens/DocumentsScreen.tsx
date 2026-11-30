@@ -1025,11 +1025,12 @@ function round2(n: number): number {
 
 /** 문서 한 장의 금액 — 발행 PDF 와 같은 계산(제외 행 빼고, 할인 차감, VAT 가산). */
 function invoiceMoney(items: DocumentWorkItem[] | undefined, terms: Record<string, string> | undefined, vatRate: number | string): Money {
-  const it = includedRows(items || []).reduce((s, i) => s + num(i.amount), 0);
+  const { goods, other } = splitCarry(items || []);
+  const it = includedRows(goods).reduce((s, i) => s + num(i.amount), 0);
   const d = Math.abs(num(terms?.discount));
   const ch = num(terms?.freight) + num(terms?.packing) + num(terms?.insurance);
   const base = it - d + ch;
-  return { items: it, discount: d, charges: ch, total: base * (1 + num(vatRate) / 100) };
+  return { items: it, discount: d, charges: ch, total: base * (1 + num(vatRate) / 100) + other };
 }
 
 type PackageSplit = {
@@ -1343,10 +1344,13 @@ function ProformaInvoiceTab({
   const [busy, setBusy] = useState(false);
   // Total invoice value = 품목 소계 + Freight + Packing + Insurance + VAT (선적 전 견적성 송장).
   // 소계는 문서에서 제외한 행을 뺀 금액(발행 PDF·Excel 과 같은 기준).
-  const subtotal = useMemo(() => includedRows(items).reduce((sum, i) => sum + num(i.amount), 0), [items]);
+  // 미수 이월 줄(carry_ar_id)은 품목표에서 빼 VAT 아래 "Other" 로 — 할인·VAT 계산에도 넣지 않는다.
+  const { goods, carry, other } = useMemo(() => splitCarry(items), [items]);
+  const setGoods = (next: DocumentWorkItem[]) => setItems([...next, ...carry]);
+  const subtotal = useMemo(() => includedRows(goods).reduce((sum, i) => sum + num(i.amount), 0), [goods]);
   const extras = num(freight) + num(packing) + num(insurance) - Math.abs(num(discount));
   const vatAmount = (subtotal + extras) * (num(vatRate) / 100);
-  const totalInvoiceValue = subtotal + extras + vatAmount;
+  const totalInvoiceValue = subtotal + extras + vatAmount + other;
   // 읽기모드(단계 화면 토글)에선 권한이 있어도 폼을 잠근다 — 저장·삭제 버튼도 함께 사라진다.
   const { editing: editable, readMode, fieldsetProps } = useEditGate(canEditDoc(data));
   // 저장 가능 대상인가 — 7단계는 오더가 있어야 하고, 4단계(프로젝트 대상)는 오더 전에도 저장한다.
@@ -1438,15 +1442,15 @@ function ProformaInvoiceTab({
           <CurrencyToggle value={currency} onChange={setCurrency} />
         </label>
         <VatRateSelect value={String(vatRate)} onChange={(v) => setVatRate(num(v))} />
-        <HsCodeField value={shipping.hs_code || ""} onChange={(v) => setShipping({ ...shipping, hs_code: v })} items={includedRows(items)} docNo={data.pi?.pi_no || ""} onApplyLines={(byNo) => setItems(applyLineHs(items, byNo))} />
+        <HsCodeField value={shipping.hs_code || ""} onChange={(v) => setShipping({ ...shipping, hs_code: v })} items={includedRows(goods)} docNo={data.pi?.pi_no || ""} onApplyLines={(byNo) => setGoods(applyLineHs(goods, byNo))} />
       </div>
       <DocDefaultsHint order={data.order} />
       </div>
       </div>
-      <CarryOverBanner rfqId={data.order.rfq_id} items={items} setItems={setItems} currency={currency} editable={editable} />
+      <CarryOverBanner rfqId={data.order.rfq_id} items={items} setItems={setItems} currency={currency} editable={editable} setTerms={setTerms} />
       <ItemEditor
-        items={items}
-        setItems={setItems}
+        items={goods}
+        setItems={setGoods}
         packing={false}
         currency={currency}
         tableId="pi-items"
@@ -1455,13 +1459,13 @@ function ProformaInvoiceTab({
         decimals={decimalsOf(terms.decimals)}
         onDecimals={(d) => setTerms((t) => ({ ...t, decimals: d == null ? "" : String(d) }))}
         headerActions={
-          <button className="btn sm" disabled={busy} onClick={() => setItems(normalizeItems(data.order.items))}>
+          <button className="btn sm" disabled={busy} onClick={() => setGoods(normalizeItems(data.order.items))}>
             {data.order.id ? "Load order items" : "Load quote items"}
           </button>
         }
         // Freight/Packing/Insurance/VAT 를 품목표 tfoot 안에 넣는다(참조 양식).
         // Items total − Discount = Subtotal(할인 후 물품가) → + Freight + Packing + Insurance + VAT = Total.
-        footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true })}
+        footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true, other })}
       />
       {/* 입력 순서 = 발행 문서 순서: 합계 → REMARK → PACKING INFORMATION → BANK INFORMATION. */}
       <PiOptionalSections terms={terms} setTerms={setTerms} />
@@ -1934,10 +1938,13 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
   const [busy, setBusy] = useState(false);
   // Total invoice value = 품목 소계 + Freight + Packing + Insurance + VAT.
   // 소계는 문서에서 제외한 행을 뺀 금액(발행 PDF·Excel 과 같은 기준).
-  const subtotal = useMemo(() => includedRows(items).reduce((sum, i) => sum + num(i.amount), 0), [items]);
+  // 미수 이월 줄(carry_ar_id)은 품목표에서 빼 VAT 아래 "Other" 로 — 할인·VAT 계산에도 넣지 않는다.
+  const { goods, carry, other } = useMemo(() => splitCarry(items), [items]);
+  const setGoods = (next: DocumentWorkItem[]) => setItems([...next, ...carry]);
+  const subtotal = useMemo(() => includedRows(goods).reduce((sum, i) => sum + num(i.amount), 0), [goods]);
   const extras = num(freight) + num(packing) + num(insurance) - Math.abs(num(discount));
   const vatAmount = (subtotal + extras) * (num(vatRate) / 100);
-  const totalInvoiceValue = subtotal + extras + vatAmount;
+  const totalInvoiceValue = subtotal + extras + vatAmount + other;
   // 읽기모드(단계 화면 토글)에선 권한이 있어도 폼을 잠근다 — 저장·삭제 버튼도 함께 사라진다.
   const { editing: editable, readMode, fieldsetProps } = useEditGate(canEditDoc(data));
 
@@ -2029,15 +2036,15 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
           <CurrencyToggle value={currency} onChange={setCurrency} />
         </label>
         <VatRateSelect value={String(vatRate)} onChange={(v) => setVatRate(num(v))} />
-        <HsCodeField value={shipping.hs_code || ""} onChange={(v) => setShipping({ ...shipping, hs_code: v })} items={includedRows(items)} docNo={data.ci?.ci_no || ""} onApplyLines={(byNo) => setItems(applyLineHs(items, byNo))} />
+        <HsCodeField value={shipping.hs_code || ""} onChange={(v) => setShipping({ ...shipping, hs_code: v })} items={includedRows(goods)} docNo={data.ci?.ci_no || ""} onApplyLines={(byNo) => setGoods(applyLineHs(goods, byNo))} />
       </div>
       <DocDefaultsHint order={data.order} />
       </div>
       </div>
       <CarryOverBanner rfqId={data.order.rfq_id} items={items} setItems={setItems} currency={currency} editable={editable} />
       <ItemEditor
-        items={items}
-        setItems={setItems}
+        items={goods}
+        setItems={setGoods}
         packing={false}
         currency={currency}
         tableId="ci-items"
@@ -2048,19 +2055,19 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
         headerActions={
           <>
             {pkg.setNo > 1 || pkg.isNew ? (
-              <button className="btn sm" disabled={busy} onClick={() => setItems(normalizeItems(data.ci_remaining || []))}
+              <button className="btn sm" disabled={busy} onClick={() => setGoods(normalizeItems(data.ci_remaining || []))}
                 title="Order items not yet on any other package's CI">
                 Load remaining items
               </button>
             ) : null}
-            <button className="btn sm" disabled={busy} onClick={() => setItems(normalizeItems(data.order.items))}>
+            <button className="btn sm" disabled={busy} onClick={() => setGoods(normalizeItems(data.order.items))}>
               Load order items
             </button>
           </>
         }
         // Freight/Packing/Insurance/VAT 를 품목표 tfoot 안(리스트 하단·Total 위)에 넣는다.
         // Items total − Discount = Subtotal(할인 후 물품가) → + Freight + Packing + Insurance + VAT = Total.
-        footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true })}
+        footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true, other })}
       />
       {split.show || pkg.isNew ? (
         <PackageSplitPanel
@@ -3453,6 +3460,8 @@ function invoiceFooterRows(p: {
   vatRate: number | string; vatAmount: number; totalInvoiceValue: number; currency: string;
   /** CI: Freight·Packing·Insurance 를 한 줄로 받는다(값은 freight 에, 나머지는 비움). */
   mergeCharges?: boolean;
+  /** 지난 딜 미수를 함께 받는 몫(carry_ar_id 줄의 합) — VAT 아래 "Other" 한 줄. 0 이면 줄 없음. */
+  other?: number;
 }) {
   const net = p.subtotal - Math.abs(num(p.discount));
   const charges = num(p.freight) + num(p.packing) + num(p.insurance);
@@ -3484,6 +3493,8 @@ function invoiceFooterRows(p: {
     ...chargeRows,
     // VAT — Discount·Freight 줄처럼 통화 없이 숫자만(작은 줄 위계).
     { label: `VAT (${num(p.vatRate)}%)`, plain: true, value: moneyText(p.vatAmount) },
+    // 미수 이월 — 품목이 아니라 VAT 다음에 더하는 돈. 내역은 Remark 에 적는다(PDF·Excel 과 같다).
+    ...(p.other ? [{ label: "Other (see Remark)", plain: true, value: moneyText(p.other) }] : []),
     { label: "Total invoice value", grand: true, value: <><DualCurrencyAmount value={p.totalInvoiceValue} currency={p.currency} /><span className="fx-note">{fxRateText()}</span></> },
   ];
 }
@@ -4205,13 +4216,33 @@ function emptyDocDetail(): DocumentDetail {
 }
 
 
+/** 송장 품목을 물품 줄과 미수 이월 줄(carry_ar_id)로 가른다. 이월 줄은 품목표에 보이지 않고
+ *  합계의 VAT 아래 "Other" 로 더해진다(발행 PDF·Excel 의 split_carry_items 와 같은 규칙). */
+function splitCarry(items: DocumentWorkItem[]): { goods: DocumentWorkItem[]; carry: DocumentWorkItem[]; other: number } {
+  const goods: DocumentWorkItem[] = [];
+  const carry: DocumentWorkItem[] = [];
+  for (const it of items) (it.carry_ar_id ? carry : goods).push(it);
+  const other = includedRows(carry).reduce((s, i) => s + num(i.amount), 0);
+  return { goods, carry, other };
+}
+
+/** "Other" 줄의 내역 — PI 의 Remark 칸에 들어가는 한 줄. 뺄 때도 이 문장으로 찾아 지운다. */
+function carryRemarkLine(c: CarryOver): string {
+  const amt = c.outstanding.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const from = [c.project_no, c.invoice_no ? `Inv. ${c.invoice_no}` : ""].filter(Boolean).join(", ");
+  return `Other — ${c.description || "Outstanding charge"} ${c.currency} ${amt} carried over from the previous order${from ? ` (${from})` : ""}, payable with this invoice.`;
+}
+
 /** PI·CI 편집기 위의 띠 — 이 고객사가 지난 딜에서 "다음 오더 때" 내기로 한 돈(예: P-084 운임 USD 200).
  *  "Add to this invoice" 를 누르면 품목 한 줄(carry_ar_id 표식)로 들어간다. 문서 합계·PDF·Excel 엔 실리고,
  *  이 딜의 받을 돈(AR)에서는 빠진다 — 돈은 원래 딜 청구서에 남아 있으므로, 고객이 이 청구서대로 내면
  *  그중 이 몫은 원래 딜(9단계 AR)에 수금으로 적는다. 통화는 원래 청구서 통화 그대로만 얹는다. */
-function CarryOverBanner({ rfqId, items, setItems, currency, editable }: {
+function CarryOverBanner({ rfqId, items, setItems, currency, editable, setTerms }: {
   rfqId: number; items: DocumentWorkItem[]; setItems: (v: DocumentWorkItem[]) => void;
   currency: string; editable: boolean;
+  /** PI: 얹을 때 Remark 칸에 내역 한 줄을 넣고 켠다(뺄 때 그 줄도 지운다). CI 는 Remark 칸이 없어
+   *  발행 문서가 내역을 스스로 적는다(carry_remark_lines). */
+  setTerms?: (fn: (t: Record<string, string>) => Record<string, string>) => void;
 }) {
   const [list, setList] = useState<CarryOver[]>([]);
   useEffect(() => {
@@ -4237,8 +4268,21 @@ function CarryOverBanner({ rfqId, items, setItems, currency, editable }: {
       remark: "",
       carry_ar_id: c.ar_id,
     }]);
+    const line = carryRemarkLine(c);
+    setTerms?.((t) => {
+      const cur = String(t.pi_remark || "");
+      if (cur.split("\n").some((l) => l.trim() === line)) return { ...t, pi_remark_on: "1" };
+      return { ...t, pi_remark_on: "1", pi_remark: cur.trim() ? `${cur.replace(/\s+$/, "")}\n${line}` : line };
+    });
   };
-  const remove = (c: CarryOver) => setItems(items.filter((it) => Number(it.carry_ar_id || 0) !== c.ar_id));
+  const remove = (c: CarryOver) => {
+    setItems(items.filter((it) => Number(it.carry_ar_id || 0) !== c.ar_id));
+    const line = carryRemarkLine(c);
+    setTerms?.((t) => ({
+      ...t,
+      pi_remark: String(t.pi_remark || "").split("\n").filter((l) => l.trim() !== line).join("\n"),
+    }));
+  };
   return (
     <div className="carry-banner">
       <div className="carry-banner-h">⇢ This customer agreed to pay these with their next order</div>
@@ -4275,7 +4319,7 @@ function CarryOverBanner({ rfqId, items, setItems, currency, editable }: {
       </ul>
       {here.size ? (
         <p className="hint-inline" style={{ margin: "6px 0 0" }}>
-          The added line counts in this document&apos;s total but not in this deal&apos;s receivable — when the customer pays,
+          The added amount shows below VAT as &quot;Other&quot; (explained in Remark) — it counts in this document&apos;s total but not in this deal&apos;s receivable. When the customer pays,
           record that part as received on the original deal&apos;s invoice (stage 9).
         </p>
       ) : null}
