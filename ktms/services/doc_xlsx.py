@@ -631,6 +631,7 @@ def _make_service_proforma_invoice_xlsx(data: Dict[str, Any], company: Dict[str,
     _, buyer = doc_parties(data)
 
     wb, form, r = _invoice_sheet(data, company, "PROFORMA INVOICE", "Proforma Invoice")
+    form.ws.column_dimensions["A"].width = 3   # PI 는 A열(No.·글머리표)을 좁게
     r = form.band(r, "BUYER")
     r = form.pairs(r, [("Company Name", buyer.get("name", ""), "Address", buyer.get("address", "")),
                        ("Contact", buyer.get("contact", ""), "Email / Phone", buyer.get("email", ""))],
@@ -661,11 +662,11 @@ def _pi_optional_xlsx(form: "_FormSheet", data: Dict[str, Any], r: int) -> tuple
     if sec["remark"]:
         r = form.band(r, "REMARK")
         # 한 줄 = 한 행: 글머리표(•)는 A열에 따로, 내용은 B~H 병합 칸에 왼쪽 정렬.
-        top = Alignment(horizontal="center", vertical="top")
+        bullet = Alignment(horizontal="right", vertical="center")   # 글머리표는 A열 오른쪽(내용 쪽)에 붙인다
         for ln in sec["remark"]:
-            form.put(r, 1, "•", font=form.normal, align=top)
+            form.put(r, 1, "•", font=form.normal, align=bullet)
             form.merge(r, 2, r, form.ncol)
-            form.put(r, 2, ln.lstrip("•").strip(), font=form.normal, align=form.left_top)
+            form.put(r, 2, ln.lstrip("•").strip(), font=form.normal, align=form.left)
             form.bd(r, 1, r, form.ncol)
             # 병합 칸은 자동 높이가 안 된다 — 글자 수(B~H 폭 약 88자)로 어림한다.
             n = max(1, -(-len(ln) // 88))
@@ -720,6 +721,7 @@ def make_proforma_invoice_xlsx(
     _, buyer = doc_parties(data)
 
     wb, form, r = _invoice_sheet(data, company, "PROFORMA INVOICE", "Proforma Invoice")
+    form.ws.column_dimensions["A"].width = 3   # PI 는 A열(No.·글머리표)을 좁게
     r = form.band(r, "BUYER")
     r = form.pairs(r, [("Company Name", buyer.get("name", ""), "Address", buyer.get("address", "")),
                        ("Contact", buyer.get("contact", ""), "Email / Phone", buyer.get("email", ""))],

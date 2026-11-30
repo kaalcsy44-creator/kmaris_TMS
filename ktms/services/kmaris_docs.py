@@ -1450,10 +1450,9 @@ def _pi_optional_blocks(form: "_DocForm", data: Dict[str, Any], quad: List[float
     out: List[Any] = []
     if sec["remark"]:
         # 글머리표(•)는 A열에 따로, 내용은 B~H 를 합친 칸에 왼쪽 정렬(Excel 과 같은 격자).
-        note = Table([[form.p("•", form.center), form.p(ln.lstrip("•").strip())] for ln in sec["remark"]],
+        note = Table([[form.p("•", form.right), form.p(ln.lstrip("•").strip())] for ln in sec["remark"]],
                      colWidths=[form.w[0], form.page_width - form.w[0]])
-        note.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .35, MID_GRAY),
-                                  ("VALIGN", (0, 0), (-1, -1), "TOP")] + form.CELL))
+        note.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .35, MID_GRAY)] + form.CELL))   # CELL = 세로 가운데
         out += [form.band("REMARK"), note]
     if sec["packing"]:
         t = form.pairs(sec["packing"], quad)
