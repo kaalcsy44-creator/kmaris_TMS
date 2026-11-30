@@ -81,6 +81,7 @@ import { identityColumns, projectNoColumn, statusColumns } from "./common/identi
 import { RoundTag, RoundTodo, latestRoundRow } from "@/components/common/RfqRounds";
 import VendorName from "./common/VendorName";
 import { invalidateVendorLogos } from "@/lib/vendorLogos";
+import { openPartnerPopup, partnerPopupHref } from "@/lib/partnerPopup";
 import LineBoard from "./common/LineBoard";
 import type { VendorState } from "@/lib/deal";
 import VendorSelect from "./common/VendorSelect";
@@ -740,7 +741,19 @@ function EmbeddedVendorRfq({
             />
           ) : (
             <span className="embedded-record-current">
-              <VendorName entries={[{ name: selected.vendor || "", state: vstate(selected) }]} />
+              {/* 이름을 누르면 그 거래선의 회사 정보 창이 팝업으로 — Partners 까지 가지 않게. */}
+              {selected.vendor ? (
+                <a
+                  href={partnerPopupHref("vendors", selected.vendor)}
+                  className="partner-open-link"
+                  title={`${selected.vendor} — open company info`}
+                  onClick={(e) => { e.preventDefault(); openPartnerPopup("vendors", selected.vendor || ""); }}
+                >
+                  <VendorName entries={[{ name: selected.vendor, state: vstate(selected) }]} />
+                </a>
+              ) : (
+                <VendorName entries={[{ name: "", state: vstate(selected) }]} />
+              )}
               <RoundTag round={selected.round} current={selected.rfq_round} />
             </span>
           )}

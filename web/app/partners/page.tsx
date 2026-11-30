@@ -8,6 +8,7 @@ import { can } from "@/lib/auth";
 import { CustomersTab, VendorsTab, MakersTab, VesselsTab } from "@/app/settings/page";
 import type { PartnerNewFlow } from "@/app/settings/page";
 import PartnerNetworkScreen from "@/components/screens/PartnerNetworkScreen";
+import { isPartnerPopup } from "@/lib/partnerPopup";
 
 // 상대처 명부 — 예전 Settings › Partners(Customer·Vendor·Maker 알약 전환)와 Settings › Vessels
 // 를 자주 쓰여 상단 메뉴로 승격했다. 알약 전환은 그대로 페이지 탭이 됐고 Vessel 이 맨 뒤에
@@ -73,6 +74,8 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
   const [choosing, setChoosing] = useState(false);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [toast, setToast] = useState("");
+  // 딜 화면에서 공급사 이름을 눌러 연 팝업 창 — 회사 창만 보이면 되니 탭·New 를 감춘다.
+  const [popup] = useState(isPartnerPopup);
 
   function notify(msg: string) {
     setToast(msg);
@@ -133,13 +136,13 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
 
   return (
     <>
-      <div className="page-tabs">
+      {popup ? null : <div className="page-tabs">
         {TABS.map((t) => (
           <button key={t.key} className={cur === t.key ? "on" : ""} onClick={() => setSide(t.key)}>
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
       {cur === "customers" && <CustomersTab newFlow={flowFor("customers")} />}
       {cur === "vendors" && <VendorsTab newFlow={flowFor("vendors")} />}
       {cur === "makers" && <MakersTab newFlow={flowFor("makers")} />}
@@ -147,7 +150,7 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
       {cur === "network" && <PartnerNetworkScreen />}
 
       {/* 등록의 문은 하나 — 표마다 있던 + New 대신 우하단에서 무엇으로 등록할지부터 고른다. */}
-      {canCreate ? (
+      {canCreate && !popup ? (
         <button
           className="compose-fab"
           onClick={() => setChoosing(true)}

@@ -8,6 +8,7 @@ import DriveSaveHost from "./common/DriveSaveHost";
 import { can, isAdmin } from "@/lib/auth";
 import { useTodayFxReady } from "@/lib/todayFx";
 import type { PermModule } from "@/lib/auth";
+import { isPartnerPopup } from "@/lib/partnerPopup";
 
 // active 키 → 권한 모듈(동일). 가드 대상 메뉴 목록.
 const NAV_MODULES: PermModule[] = [
@@ -94,9 +95,13 @@ function ShellInner({
   if (!allowed) return <div className="state">Redirecting…</div>;
   if (!fxReady) return <div className="state">Loading…</div>;
 
+  // 회사 정보 팝업 창(?popup=1)에는 상단 메뉴를 걸지 않는다 — 회사 창 하나만 보이는 자리다.
+  // ShellInner 는 AuthGate 뒤 클라이언트에서만 그려져 주소를 바로 읽어도 된다.
+  const popup = isPartnerPopup();
+
   return (
-    <div className="shell">
-      <TopNav active={active} />
+    <div className={`shell${popup ? " shell-popup" : ""}`}>
+      {popup ? null : <TopNav active={active} />}
       <main className="shell-main">
         <div className={`page${wide ? " page-wide" : ""}${fill ? " page-fill" : ""}`}>
           {children}

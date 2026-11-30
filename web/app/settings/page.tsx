@@ -136,6 +136,7 @@ import { BounceBadge, MailAddress, hasBounced, isBounced } from "@/components/co
 import ProjectNo from "@/components/common/ProjectNo";
 // 머리 칸 정렬·필터 — 진행현황·지급대장 표에서 쓰는 장치를 마스터 목록에도 그대로 쓴다.
 import { HeadTh, useHeadMenu, type HeadCol } from "@/components/common/tableHeadMenu";
+import { closePartnerPopup } from "@/lib/partnerPopup";
 
 // 탭. 예전에는 Users / Permissions 가 갈려 있고 Customer / Vendor 도 따로였다.
 // 둘 다 한 가지 일을 두 자리에서 하게 만들던 구분이라 합쳤다 — 계정과 그 계정이 할 수
@@ -1207,7 +1208,7 @@ export function MakersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
             placeholder: "What they build, which engines or equipment they are known for…" },
         ]}
         save={updateMakerCompanyInfo}
-        onClose={() => setCompany(null)}
+        onClose={() => { setCompany(null); closePartnerPopup(); }}
         onSaved={(name) => {
           savedName.current = name ?? "";
           setReloadKey((k) => k + 1);
@@ -1505,7 +1506,7 @@ export function CustomersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
             placeholder: "What they operate, which fleet or group they belong to, where they are based…" },
         ]}
         save={updateCustomerCompanyInfo}
-        onClose={() => setCompany(null)}
+        onClose={() => { setCompany(null); closePartnerPopup(); }}
         onSaved={(name) => {
           savedName.current = name ?? "";
           setReloadKey((k) => k + 1);
@@ -3589,7 +3590,7 @@ export function VendorsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
         ]}
         scan={{ kind: "vendor" }}
         save={updateVendorCompanyInfo}
-        onClose={() => setCompany(null)}
+        onClose={() => { setCompany(null); closePartnerPopup(); }}
         onSaved={(name) => {
           savedName.current = name ?? "";
           setReloadKey((k) => k + 1);

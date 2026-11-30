@@ -20,6 +20,7 @@ import {
   type NewContactInput,
 } from "@/lib/api";
 import VendorSelect from "@/components/common/VendorSelect";
+import { openPartnerPopup, partnerPopupHref } from "@/lib/partnerPopup";
 
 type Company = {
   key: string;
@@ -152,6 +153,8 @@ export default function VendorContactFields({
   onContactAdded?: (opt: VendorOption, ids: number[]) => void;
 }) {
   const companies = useMemo(() => groupVendorContacts(vendors), [vendors]);
+  // 어느 명부의 창을 열까 — 메이커에 직접 묻는 칸이면 Maker 명부, 아니면 Vendor 명부.
+  const partnerSide = addKind ?? (label === "Maker" ? "makers" : "vendors");
   const company = useMemo(
     () => (value.length ? companies.find((c) => c.contacts.some((x) => x.id === value[0])) ?? null : null),
     [companies, value]
@@ -212,7 +215,22 @@ export default function VendorContactFields({
   return (
     <>
       <div className="form-field vnew-anchor">
-        <label>{label}</label>
+        <label>
+          {label}
+          {/* 고른 회사의 정보 창을 팝업으로 — 고르는 칸 자체는 누르면 목록이 열려야 해서
+              옆에 따로 둔다. 버튼이 아니라 링크인 것은 읽기 전용(fieldset disabled)에서도
+              눌려야 해서다. */}
+          {company ? (
+            <a
+              className="partner-open-link field-open"
+              href={partnerPopupHref(partnerSide, company.name)}
+              title={`${company.name} — open company info`}
+              onClick={(e) => { e.preventDefault(); openPartnerPopup(partnerSide, company.name); }}
+            >
+              Info ↗
+            </a>
+          ) : null}
+        </label>
         <VendorSelect
           value={company ? company.repId : ""}
           options={companyOptions}

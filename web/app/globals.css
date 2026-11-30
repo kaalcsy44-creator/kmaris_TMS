@@ -23486,3 +23486,11 @@ table.perm-matrix th.perm-role .perm-acct-add {
   text-align: left;
   min-width: 0;
 }
+
+/* 거래선 이름 → 회사 정보 팝업(lib/partnerPopup). 이름은 그대로 두고 손가락·밑줄만. */
+.partner-open-link { color: inherit; text-decoration: none; cursor: pointer; }
+.partner-open-link:hover .cust-name-text { text-decoration: underline; color: var(--blue); }
+.partner-open-link.field-open {
+  margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--blue);
+}
+.partner-open-link.field-open:hover { text-decoration: underline; }
