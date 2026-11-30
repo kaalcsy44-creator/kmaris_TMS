@@ -899,9 +899,9 @@ function DocEditorContent({
             <PackageDocs kind={kind} data={data} onChanged={afterChange} />
           ) : kind === "frt" ? (
             <FreightPanel rfqId={data.order.rfq_id ?? 0} orderId={data.order.id} canEdit={canEditDoc(data)}
-                          carriers={CARRIER_OPTIONS.filter((c) => c !== "TBD")} onChanged={onChanged} />
+                          carriers={CARRIER_OPTIONS.filter((c) => c !== "TBC")} onChanged={onChanged} />
           ) : kind === "pod" ? (
-            <PodTab key={`pod-${data.order.id}`} data={data} onChanged={afterChange} rule={incotermRule((data.order.doc_defaults?.incoterms || "").trim())} carriers={CARRIER_OPTIONS.filter((c) => c !== "TBD")} canEdit={canEditDoc(data)} />
+            <PodTab key={`pod-${data.order.id}`} data={data} onChanged={afterChange} rule={incotermRule((data.order.doc_defaults?.incoterms || "").trim())} carriers={CARRIER_OPTIONS.filter((c) => c !== "TBC")} canEdit={canEditDoc(data)} />
           ) : (
             <TaxInvoiceTab key={`tax-${data.order.id}-${data.tax?.id ?? 0}`} data={data} onChanged={afterChange} />
           )}
@@ -2220,7 +2220,7 @@ function PackingListTab({ data, pkg, onChanged }: { data: DocumentDetail; pkg: P
     const base: Record<string, string> = {
       port_loading: "Busan, Republic of Korea",
       port_discharge: "",
-      carrier: "TBD",
+      carrier: "TBC",
       bl_awb_no: "TBD",
       etd: "",
       eta: "",
@@ -3077,7 +3077,7 @@ const PORT_OPTIONS = [
   "Jebel Ali, United Arab Emirates", "Fujairah, United Arab Emirates",
 ];
 const CARRIER_OPTIONS = [
-  "TBD", "Maersk", "MSC", "CMA CGM", "HMM", "ONE", "Hapag-Lloyd", "Evergreen", "COSCO", "Yang Ming",
+  "TBC", "Maersk", "MSC", "CMA CGM", "HMM", "ONE", "Hapag-Lloyd", "Evergreen", "COSCO", "Yang Ming",
   "ZIM", "PIL", "Wan Hai", "SITC", "KMTC", "Sinokor", "Heung-A Line", "Pan Ocean",
   "Korean Air Cargo", "Asiana Cargo", "Emirates SkyCargo", "Qatar Airways Cargo", "Lufthansa Cargo",
   "Singapore Airlines Cargo", "Cathay Cargo", "DHL", "FedEx", "UPS", "SF Express",
@@ -3163,7 +3163,7 @@ function docDefaultShipping(
   const out: Record<string, string> = {
     port_loading: "",
     port_discharge: "",
-    carrier: "TBD",
+    carrier: "TBC",
     bl_awb_no: "TBD",
     etd: "",
     eta: "",

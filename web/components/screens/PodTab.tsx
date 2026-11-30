@@ -100,7 +100,7 @@ export default function PodTab({
     const f = Object.fromEntries(KEYS.map((k) => [k, String(src[k] ?? "")])) as Form;
     if (!f.handover_place && namedPlace) f.handover_place = namedPlace;
     const carrier = String(slot.ci?.shipping?.carrier ?? "").trim();
-    if (!f.carrier && carrier && carrier !== "TBD") f.carrier = carrier;
+    if (!f.carrier && carrier && !/^TB[CD]$/i.test(carrier)) f.carrier = carrier;
     // CI 의 B/L·AWB 칸에는 "TBD"·"Original B/L" 같은 말도 들어간다 — 번호일 때만 가져온다.
     const awb = String(slot.ci?.shipping?.bl_awb_no ?? "").trim();
     if (!f.transport_ref && /\d{4,}/.test(awb)) f.transport_ref = awb;

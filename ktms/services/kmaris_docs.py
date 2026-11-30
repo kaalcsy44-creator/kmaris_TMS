@@ -1294,16 +1294,25 @@ def incoterms_text(terms: Dict[str, Any]) -> str:
     return rule
 
 
-def _invoice_shipping_rows(data: Dict[str, Any], incoterms_label: str = "Incoterms") -> List[tuple]:
+def _tbc(value: Any) -> str:
+    """아직 정해지지 않은 칸의 인쇄값 — 비었거나 옛 기본값 "TBD" 면 "TBC"(To Be Confirmed)."""
+    text = str(value or "").strip()
+    return "TBC" if not text or text.upper() == "TBD" else text
+
+
+def _invoice_shipping_rows(data: Dict[str, Any], incoterms_label: str = "Incoterms",
+                           tbc: bool = False) -> List[tuple]:
     """SHIPPING INFORMATION 블록의 공통 앞 네 줄 — 이름·순서는 입력 화면(7단계 각 탭)과 같다.
-    마지막 줄(Packing·Currency·Country of Origin)은 문서마다 달라 각 문서가 덧붙인다."""
+    마지막 줄(Packing·Currency·Country of Origin)은 문서마다 달라 각 문서가 덧붙인다.
+    tbc: Proforma Invoice 는 선적 전 문서라 Carrier·Place of Destination·ETD·ETA 가 비면 "TBC"."""
     shipping = data.get("shipping", {}) or {}
     terms = data.get("terms", {}) or {}
+    fill = _tbc if tbc else (lambda v: v)
     return [
-        ("Vessel / IMO No.", _vessel_imo(shipping, data.get("vessel")), "Carrier", shipping.get("carrier", "")),
+        ("Vessel / IMO No.", _vessel_imo(shipping, data.get("vessel")), "Carrier", fill(shipping.get("carrier", ""))),
         ("Place of Departure", shipping.get("port_loading", ""),
-         "Place of Destination", shipping.get("port_discharge", "")),
-        ("ETD", pi_doc_date(shipping.get("etd", "")), "ETA", pi_doc_date(shipping.get("eta", ""))),
+         "Place of Destination", fill(shipping.get("port_discharge", ""))),
+        ("ETD", fill(pi_doc_date(shipping.get("etd", ""))), "ETA", fill(pi_doc_date(shipping.get("eta", "")))),
         (incoterms_label, incoterms_text(terms), "Payment Terms", terms.get("payment_terms", "")),
     ]
 
@@ -1440,8 +1449,10 @@ def _pi_optional_blocks(form: "_DocForm", data: Dict[str, Any], quad: List[float
     sec = pi_optional_sections(data)
     out: List[Any] = []
     if sec["remark"]:
-        note = Table([[form.p("\n".join(sec["remark"]))]], colWidths=[form.page_width])
-        note.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), .35, MID_GRAY),
+        # 글머리표(•)는 A열에 따로, 내용은 B~H 를 합친 칸에 왼쪽 정렬(Excel 과 같은 격자).
+        note = Table([[form.p("•", form.center), form.p(ln.lstrip("•").strip())] for ln in sec["remark"]],
+                     colWidths=[form.w[0], form.page_width - form.w[0]])
+        note.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .35, MID_GRAY),
                                   ("VALIGN", (0, 0), (-1, -1), "TOP")] + form.CELL))
         out += [form.band("REMARK"), note]
     if sec["packing"]:
@@ -1465,7 +1476,7 @@ def _bank_block(form: _DocForm, company: Dict[str, Any], currency: str, quad: Li
     account = (company.get("fx_bank_account") if foreign else company.get("bank_account")) or ""
     rows = [("Remittee's name", holder, "Bank Name & Address", bank),
             ("Swift Code", company.get("swift", ""), "Remittee's Account No.", account)]
-    return [form.band("BANK INFORMATION"), form.pairs(rows, quad, value_style=form.center)]
+    return [form.band("BANK INFORMATION"), form.pairs(rows, quad)]   # 값은 모두 왼쪽 정렬
 
 
 SERVICE_PI_DECIMALS = 0
@@ -1600,7 +1611,7 @@ def _make_proforma_invoice_pdf(data: Dict[str, Any], company: Dict[str, Any]) ->
                           ("Contact", buyer.get("contact", ""), "Email / Phone", buyer.get("email", ""))], quad),
               Spacer(1, 3 * mm)]
     story += [form.band("SHIPPING INFORMATION"),
-              form.pairs(_invoice_shipping_rows(data)
+              form.pairs(_invoice_shipping_rows(data, tbc=True)
                          + [("Currency", currency, "Country of Origin", shipping.get("sm_origin", ""))], quad),
               Spacer(1, 3 * mm)]
     story.append(_invoice_item_table(form, data, items, currency, item_w, amount,

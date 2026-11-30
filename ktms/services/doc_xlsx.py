@@ -660,13 +660,17 @@ def _pi_optional_xlsx(form: "_FormSheet", data: Dict[str, Any], r: int) -> tuple
     r += 1
     if sec["remark"]:
         r = form.band(r, "REMARK")
-        text = "\n".join(sec["remark"])
-        form.cell(r, "full", text, font=form.normal, align=form.left)
-        form.bd(r, 1, r, form.ncol)
-        # 병합 칸은 자동 높이가 안 된다 — 줄 수(전폭 약 95자)로 어림한다.
-        lines = sum(max(1, -(-len(x) // 95)) for x in sec["remark"])
-        form.ws.row_dimensions[r].height = max(17.4, 14.5 * lines + 4)
-        r += 1
+        # 한 줄 = 한 행: 글머리표(•)는 A열에 따로, 내용은 B~H 병합 칸에 왼쪽 정렬.
+        top = Alignment(horizontal="center", vertical="top")
+        for ln in sec["remark"]:
+            form.put(r, 1, "•", font=form.normal, align=top)
+            form.merge(r, 2, r, form.ncol)
+            form.put(r, 2, ln.lstrip("•").strip(), font=form.normal, align=form.left_top)
+            form.bd(r, 1, r, form.ncol)
+            # 병합 칸은 자동 높이가 안 된다 — 글자 수(B~H 폭 약 88자)로 어림한다.
+            n = max(1, -(-len(ln) // 88))
+            form.ws.row_dimensions[r].height = max(17.4, 14.5 * n + 4)
+            r += 1
     if sec["packing"]:
         r = form.band(r, "PACKING INFORMATION")
         for k1, v1, k2, v2 in sec["packing"]:
@@ -696,7 +700,7 @@ def _pi_bank_block(form: "_FormSheet", company: Dict[str, Any], r: int, currency
     lines = sum(max(1, -(-len(x) // 34)) for x in bank_name.split("\n")) if bank_name else 1
     return form.pairs(r, [("Remittee's name", holder, "Bank Name & Address", bank_name),
                           ("Swift Code", company.get("swift", ""), "Remittee's Account No.", account)],
-                      value_align=form.center, heights={0: max(17.4, 14.5 * lines + 4)})
+                      value_align=form.left, heights={0: max(17.4, 14.5 * lines + 4)})
 
 
 def make_proforma_invoice_xlsx(
@@ -722,7 +726,7 @@ def make_proforma_invoice_xlsx(
                    heights={0: 30.6, 1: 18.6})
     r += 1
     r = form.band(r, "SHIPPING INFORMATION")
-    r = form.pairs(r, _invoice_shipping_rows(data) + [
+    r = form.pairs(r, _invoice_shipping_rows(data, tbc=True) + [
         ("Currency", currency, "Country of Origin", shipping.get("sm_origin", "")),
     ])
     r += 1
