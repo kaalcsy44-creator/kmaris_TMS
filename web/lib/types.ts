@@ -1181,7 +1181,22 @@ export type DocumentWorkItem = {
   carry_ar_id?: number;
 };
 
+/** PI "Load…" 고르기 창의 출처 하나 — 딜의 고객 P/O(오더) 또는 고객 견적. */
+export type PiSource = {
+  id: number;
+  label: string;
+  date: string;
+  sent_date?: string;
+  status: string;
+  currency: string;
+  /** 이 출처를 PI 기본값으로 쓸 때의 할인 금액(빈 문자열 = 없음). */
+  discount: string;
+  items: DocumentWorkItem[];
+};
+
 export type DocumentDetail = {
+  /** 딜의 P/O·견적 전부 — PI 품목을 어느 문서에서 불러올지 고른다. */
+  pi_sources?: { orders: PiSource[]; quotes: PiSource[] };
   order: {
     id: number;
     rfq_id: number;

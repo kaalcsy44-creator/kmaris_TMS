@@ -3897,6 +3897,8 @@ def _document_detail_payload(session, order: Order) -> dict:
             "terms": pi_terms_view or {},
             "missing": _missing_items(order.items or [], pi.items or []),
         },
+        # PI Load… 고르기 창 — 딜의 P/O·견적 전부(오더 하나에 갇히지 않게).
+        "pi_sources": _pi_sources(session, rfq.id if rfq else None),
         "ci": ({**_ci_view(order, ci, ci_union), "shipping": pack_sh[0]} if ci else None),
         "pl": _pl_view(order, pl, pl_union, ci),
         # 포장별 분리 발행 — CI 한 벌마다 딸린 PL 과 함께(먼저 만든 순, 첫 벌 = 대표).
@@ -4072,6 +4074,42 @@ def _doc_items_from_quotation(quo) -> list[dict]:
     return out
 
 
+def _pi_sources(session, rfq_id: int | None) -> dict:
+    """PI "Load…" 고르기 창의 출처 — 딜의 고객 P/O(오더) 전부와 고객 견적 전부.
+
+    한 딜에 견적서가 여러 장(품목 범위가 서로 다름)이고 P/O 도 일부 품목씩 나뉘어 오므로
+    "대표 오더/대표 견적" 하나로는 PI 품목을 못 정한다 — 화면이 골라 불러오게 목록을 준다.
+    discount 는 그 출처를 PI 기본값으로 쓸 때의 할인 금액(_doc_defaults 와 같은 규칙)."""
+    if not rfq_id:
+        return {"orders": [], "quotes": []}
+    orders = []
+    for o in reversed(_orders_for_rfq(session, rfq_id)):   # 최근 것부터
+        dd = _doc_defaults(session, o)
+        orders.append({
+            "id": o.id,
+            "label": o.po_no or f"Order #{o.id}",
+            "date": o.date or "",
+            "status": _enum_val(o.status),
+            "currency": (o.currency or dd.get("currency") or "USD"),
+            "discount": dd.get("discount") or "",
+            "items": o.items or [],
+        })
+    quotes = []
+    for q in (session.query(Quotation).filter(Quotation.rfq_id == rfq_id)
+              .order_by(Quotation.created_at.desc()).all()):
+        quotes.append({
+            "id": q.id,
+            "label": q.qtn_no or f"Quotation #{q.id}",
+            "date": q.date or "",
+            "sent_date": q.sent_date or ((q.sent_at or "")[:10]),
+            "status": _enum_val(q.status),
+            "currency": q.currency or "USD",
+            "discount": _doc_defaults_from(None, "", q).get("discount") or "",
+            "items": _doc_items_from_quotation(q),
+        })
+    return {"orders": orders, "quotes": quotes}
+
+
 def _project_doc_context(session, rfq: RFQ) -> dict:
     """4단계 Proforma Invoice 화면이 쓰는 문서 문맥 — `_document_detail_payload` 와 같은 모양.
 
@@ -4139,6 +4177,7 @@ def _project_doc_context(session, rfq: RFQ) -> dict:
             "terms": pi.terms or {},
             "missing": _missing_items(items, pi.items or []),
         },
+        "pi_sources": _pi_sources(session, rfq.id),
         # 나머지 문서는 오더가 생긴 뒤의 것들 — 이 문맥에선 언제나 비어 있다.
         "ci": None,
         "pl": None,

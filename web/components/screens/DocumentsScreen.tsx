@@ -34,7 +34,7 @@ import {
 import { getToken, can, canEditDeal, editBlockReason } from "@/lib/auth";
 import { useResizable } from "@/lib/useResizable";
 import type { DocTarget } from "@/lib/api";
-import type { DocRow, DocumentDetail, DocumentWorkItem } from "@/lib/types";
+import type { DocRow, DocumentDetail, DocumentWorkItem, PiSource } from "@/lib/types";
 import { fetchDocumentsOverview, fetchCarryOvers, type CarryOver } from "@/lib/api";
 import { useCachedData, invalidateCache } from "@/lib/useCachedData";
 import { tr } from "@/lib/labels";
@@ -1152,10 +1152,13 @@ function DocEditorModal({
 export function ProjectProformaInvoice({
   rfqId,
   onChanged,
+  quotationId,
 }: {
   rfqId: number;
   /** 상위(프로젝트 팝업)의 새로고침 — 저장이 단계 칩·목록에 바로 반영되게 한다. */
   onChanged?: () => void;
+  /** 4단계에서 보고 있는 견적 탭 — P/O 전 새 PI 는 이 견적 품목으로 시작한다. */
+  quotationId?: number;
 }) {
   const [data, setData] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1185,11 +1188,25 @@ export function ProjectProformaInvoice({
   if (!data) return <div className="state">{loading ? "Loading details…" : ""}</div>;
   // 서비스 딜은 7단계와 마찬가지로 서비스 서식(작업 내용·장소·인원)으로 받는다.
   const service = data.order.work_type === "서비스";
-  const key = `ppi-${data.order.id}-${data.pi?.id ?? 0}`;
+  const key = `ppi-${data.order.id}-${data.pi?.id ?? 0}-${quotationId ?? 0}`;
+  // P/O 전·저장 전 PI 는 서버의 "대표 견적" 대신 지금 보고 있는 견적 탭으로 시작한다 —
+  // 한 딜에 견적서가 여러 장이고 품목 범위가 서로 다를 수 있다.
+  const prefQ = !data.order.id && !data.pi ? data.pi_sources?.quotes.find((q) => q.id === quotationId) : undefined;
+  const view: DocumentDetail = prefQ
+    ? {
+        ...data,
+        order: {
+          ...data.order,
+          items: prefQ.items,
+          quotation_no: prefQ.label,
+          doc_defaults: { ...(data.order.doc_defaults || {}), currency: prefQ.currency, discount: prefQ.discount } as typeof data.order.doc_defaults,
+        },
+      }
+    : data;
   return service ? (
-    <ServiceProformaInvoiceTab key={key} data={data} onChanged={afterChange} target={{ rfqId }} />
+    <ServiceProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={{ rfqId }} />
   ) : (
-    <ProformaInvoiceTab key={key} data={data} onChanged={afterChange} target={{ rfqId }} />
+    <ProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={{ rfqId }} preferQuoteId={quotationId} />
   );
 }
 
@@ -1288,6 +1305,150 @@ function OrderMilestones({ data, onChanged }: { data: DocumentDetail; onChanged:
 
 /** PI 번호 자동값 — 앞 단계 문서번호 + "-PI".
  *  7단계는 고객 P/O 번호, 4단계는 아직 P/O 가 없으므로 고객 견적번호를 앞에 세운다. */
+/**
+ * PI "Load…" 고르기 창 — 딜의 고객 P/O 전부와 고객 견적 전부에서 하나를 골라 그 품목(줄 선택)을
+ * PI 로 불러온다. 견적서마다 품목 범위가 다르고 P/O 도 일부씩 오므로 대표 문서 하나로는 못 정한다.
+ */
+function PiSourcePickModal({
+  sources,
+  initialKey,
+  hasItems,
+  onLoad,
+  onClose,
+}: {
+  sources: { orders: PiSource[]; quotes: PiSource[] };
+  initialKey: string;
+  hasItems: boolean;
+  onLoad: (src: PiSource, kind: "order" | "quote", rows: DocumentWorkItem[], append: boolean) => void;
+  onClose: () => void;
+}) {
+  const all = [
+    ...sources.orders.map((s) => ({ key: `order:${s.id}`, kind: "order" as const, s })),
+    ...sources.quotes.map((s) => ({ key: `quote:${s.id}`, kind: "quote" as const, s })),
+  ];
+  const [key, setKey] = useState(all.some((x) => x.key === initialKey) ? initialKey : all[0]?.key ?? "");
+  const cur = all.find((x) => x.key === key) ?? null;
+  const rows = cur ? cur.s.items || [] : [];
+  const defaultPicked = (rs: DocumentWorkItem[]) => new Set(rs.map((it, i) => (it.excluded ? -1 : i)).filter((i) => i >= 0));
+  const [picked, setPicked] = useState<Set<number>>(() => defaultPicked(rows));
+  const [append, setAppend] = useState(false);
+  useEffect(() => {
+    setPicked(defaultPicked(cur ? cur.s.items || [] : []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const allOn = rows.length > 0 && rows.every((_, i) => picked.has(i));
+  const total = (items: DocumentWorkItem[], only?: Set<number>) =>
+    items.reduce((s, it, i) => s + ((only ? only.has(i) : !it.excluded) ? num(it.amount) : 0), 0);
+  const fmt = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  function toggle(i: number) {
+    setPicked((prev) => {
+      const n = new Set(prev);
+      if (n.has(i)) n.delete(i);
+      else n.add(i);
+      return n;
+    });
+  }
+
+  return (
+    <Modal title="Load items into Proforma Invoice" onClose={onClose} form wide>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
+        <div className="hint-inline">Pick a customer P/O (or, before the P/O, a quotation) and the lines to invoice.</div>
+        <div style={{ overflowX: "auto" }}>
+          <table className="mini" style={{ width: "100%" }}>
+            <thead>
+              <tr>
+                <th style={{ width: 28 }} />
+                <th>Source</th>
+                <th>No.</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th style={{ textAlign: "right" }}>Items</th>
+                <th style={{ textAlign: "right" }}>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {all.map((x) => (
+                <tr
+                  key={x.key}
+                  onClick={() => setKey(x.key)}
+                  style={{ cursor: "pointer", background: x.key === key ? "var(--accent-soft, #eef4ff)" : undefined }}
+                >
+                  <td><input type="radio" checked={x.key === key} onChange={() => setKey(x.key)} /></td>
+                  <td>{x.kind === "order" ? "Customer P/O" : "Quotation"}</td>
+                  <td><b>{x.s.label}</b></td>
+                  <td>{x.kind === "quote" && x.s.sent_date ? `${x.s.date || "—"} · sent ${x.s.sent_date}` : x.s.date || "—"}</td>
+                  <td>{tr(x.s.status)}</td>
+                  <td style={{ textAlign: "right" }}>{(x.s.items || []).filter((it) => !it.excluded).length}</td>
+                  <td style={{ textAlign: "right" }}>{x.s.currency} {fmt(total(x.s.items || []))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {cur ? (
+          <div style={{ overflowX: "auto", maxHeight: "50vh", overflowY: "auto" }}>
+            <table className="mini" style={{ width: "100%" }}>
+              <thead>
+                <tr>
+                  <th style={{ width: 28 }}>
+                    <input
+                      type="checkbox"
+                      checked={allOn}
+                      onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((_, i) => i)))}
+                    />
+                  </th>
+                  <th>Part No.</th>
+                  <th>Description</th>
+                  <th style={{ textAlign: "right" }}>Qty</th>
+                  <th>Unit</th>
+                  <th style={{ textAlign: "right" }}>Unit price</th>
+                  <th style={{ textAlign: "right" }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((it, i) => (
+                  <tr key={i} onClick={() => toggle(i)} style={{ cursor: "pointer", opacity: picked.has(i) ? 1 : 0.55 }}>
+                    <td>
+                      <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} onClick={(e) => e.stopPropagation()} />
+                    </td>
+                    <td>{it.part_no}</td>
+                    <td>{it.description}{it.excluded ? <span className="hint-inline"> · excluded in source</span> : null}</td>
+                    <td style={{ textAlign: "right" }}>{it.qty}</td>
+                    <td>{it.unit}</td>
+                    <td style={{ textAlign: "right" }}>{it.unit_price == null ? "" : fmt(num(it.unit_price))}</td>
+                    <td style={{ textAlign: "right" }}>{it.amount == null ? "" : fmt(num(it.amount))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="hint-inline">No customer P/O or quotation in this project yet.</div>
+        )}
+        <div className="form-actions" style={{ alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span><b>{picked.size}</b> line(s) · {cur?.s.currency} {fmt(total(rows, picked))}</span>
+          {hasItems ? (
+            <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={append} onChange={(e) => setAppend(e.target.checked)} />
+              Append to current items (instead of replacing)
+            </label>
+          ) : null}
+          <button
+            className="btn primary"
+            disabled={!cur || picked.size === 0}
+            onClick={() =>
+              cur && onLoad(cur.s, cur.kind, rows.filter((_, i) => picked.has(i)).map((it) => ({ ...it, excluded: undefined })), append)
+            }
+          >
+            Load {picked.size} line(s)
+          </button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function docAutoPiNo(data: DocumentDetail): string {
   const base = data.order.po_no || data.order.quotation_no || "";
   return base ? `${base}-PI` : "";
@@ -1299,8 +1460,11 @@ function ProformaInvoiceTab({
   data,
   onChanged,
   target,
+  preferQuoteId,
 }: {
   data: DocumentDetail;
+  /** 4단계에서 보고 있는 견적 탭 — P/O 전 Load 창의 기본 선택. */
+  preferQuoteId?: number;
   onChanged: () => void;
   /** 저장·발행 대상 — 7단계는 오더, 4단계는 아직 오더가 없어 프로젝트(딜). 서버가 같은 한 장으로 잇는다. */
   target: DocTarget;
@@ -1342,6 +1506,7 @@ function ProformaInvoiceTab({
   const [packing, setPacking] = useState(data.pi?.terms?.packing || "");
   const [insurance, setInsurance] = useState(data.pi?.terms?.insurance || "");
   const [busy, setBusy] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false); // Load P/O… / Load quote… 고르기 창
   // Total invoice value = 품목 소계 + Freight + Packing + Insurance + VAT (선적 전 견적성 송장).
   // 소계는 문서에서 제외한 행을 뺀 금액(발행 PDF·Excel 과 같은 기준).
   // 미수 이월 줄(carry_ar_id)은 품목표에서 빼 VAT 아래 "Other" 로 — 할인·VAT 계산에도 넣지 않는다.
@@ -1459,14 +1624,40 @@ function ProformaInvoiceTab({
         decimals={decimalsOf(terms.decimals)}
         onDecimals={(d) => setTerms((t) => ({ ...t, decimals: d == null ? "" : String(d) }))}
         headerActions={
-          <button className="btn sm" disabled={busy} onClick={() => setGoods(normalizeItems(data.order.items))}>
-            {data.order.id ? "Load order items" : "Load quote items"}
+          <button
+            className="btn sm"
+            disabled={busy}
+            onClick={() => (data.pi_sources ? setPickOpen(true) : setGoods(normalizeItems(data.order.items)))}
+            title="Pick a customer P/O or quotation of this project and the lines to invoice"
+          >
+            {data.order.id ? "Load P/O…" : "Load quote…"}
           </button>
         }
         // Freight/Packing/Insurance/VAT 를 품목표 tfoot 안에 넣는다(참조 양식).
         // Items total − Discount = Subtotal(할인 후 물품가) → + Freight + Packing + Insurance + VAT = Total.
         footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true, other })}
       />
+      {pickOpen && data.pi_sources ? (
+        <PiSourcePickModal
+          sources={data.pi_sources}
+          initialKey={data.order.id ? `order:${data.order.id}` : preferQuoteId ? `quote:${preferQuoteId}` : ""}
+          hasItems={goods.some((it) => (it.part_no || "").trim() || (it.description || "").trim())}
+          onLoad={(src, kind, rows, append) => {
+            const loaded = normalizeItems(rows);
+            setGoods(append ? [...goods.filter((it) => (it.part_no || "").trim() || (it.description || "").trim()), ...loaded] : loaded);
+            if (!append) {
+              if (src.currency) setCurrency(src.currency);
+              setDiscount(src.discount || "");
+              // P/O 전 PI 의 자동 번호(<견적번호>-PI)는 고른 견적을 따른다 — 저장 전일 때만.
+              if (kind === "quote" && !data.order.id && piMode === "auto" && !data.pi?.pi_no && !src.label.startsWith("Quotation #")) {
+                setPiNo(`${src.label}-PI`);
+              }
+            }
+            setPickOpen(false);
+          }}
+          onClose={() => setPickOpen(false)}
+        />
+      ) : null}
       {/* 입력 순서 = 발행 문서 순서: 합계 → REMARK → PACKING INFORMATION → BANK INFORMATION. */}
       <PiOptionalSections terms={terms} setTerms={setTerms} />
       <BankInfoSection currency={currency} />

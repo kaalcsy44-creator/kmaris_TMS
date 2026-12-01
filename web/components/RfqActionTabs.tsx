@@ -3422,7 +3422,7 @@ function CustomerQuoteDetailModal({
           ) : null}
           </>
           ) : tab === "pi" && d.rfq_id ? (
-          <ProjectProformaInvoice rfqId={d.rfq_id} onChanged={onChanged} />
+          <ProjectProformaInvoice rfqId={d.rfq_id} onChanged={onChanged} quotationId={d.id} />
           ) : tab === "freight" && d.rfq_id ? (
           <FreightPanel rfqId={d.rfq_id} canEdit={can("documents", "edit") && canEditDeal(d.assignee_id)} onChanged={onChanged} />
           ) : (
