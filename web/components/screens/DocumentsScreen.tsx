@@ -1315,10 +1315,17 @@ function PiSourcePickModal({
   hasItems,
   onLoad,
   onClose,
+  title = "Load items into Proforma Invoice",
+  hint = "Pick a customer P/O (or, before the P/O, a quotation) and the lines to invoice.",
+  lineNote,
 }: {
   sources: { orders: PiSource[]; quotes: PiSource[] };
   initialKey: string;
   hasItems: boolean;
+  title?: string;
+  hint?: string;
+  /** 줄 옆에 붙일 표시(예: 이미 다른 포장 CI 에 실림) — 값이 있으면 기본 선택에서 뺀다. */
+  lineNote?: (it: DocumentWorkItem) => string | null;
   onLoad: (src: PiSource, kind: "order" | "quote", rows: DocumentWorkItem[], append: boolean) => void;
   onClose: () => void;
 }) {
@@ -1329,7 +1336,8 @@ function PiSourcePickModal({
   const [key, setKey] = useState(all.some((x) => x.key === initialKey) ? initialKey : all[0]?.key ?? "");
   const cur = all.find((x) => x.key === key) ?? null;
   const rows = cur ? cur.s.items || [] : [];
-  const defaultPicked = (rs: DocumentWorkItem[]) => new Set(rs.map((it, i) => (it.excluded ? -1 : i)).filter((i) => i >= 0));
+  const defaultPicked = (rs: DocumentWorkItem[]) =>
+    new Set(rs.map((it, i) => (it.excluded || lineNote?.(it) ? -1 : i)).filter((i) => i >= 0));
   const [picked, setPicked] = useState<Set<number>>(() => defaultPicked(rows));
   const [append, setAppend] = useState(false);
   useEffect(() => {
@@ -1350,9 +1358,9 @@ function PiSourcePickModal({
   }
 
   return (
-    <Modal title="Load items into Proforma Invoice" onClose={onClose} form wide>
+    <Modal title={title} onClose={onClose} form wide>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
-        <div className="hint-inline">Pick a customer P/O (or, before the P/O, a quotation) and the lines to invoice.</div>
+        <div className="hint-inline">{hint}</div>
         <div style={{ overflowX: "auto" }}>
           <table className="mini" style={{ width: "100%" }}>
             <thead>
@@ -1412,7 +1420,11 @@ function PiSourcePickModal({
                       <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} onClick={(e) => e.stopPropagation()} />
                     </td>
                     <td>{it.part_no}</td>
-                    <td>{it.description}{it.excluded ? <span className="hint-inline"> · excluded in source</span> : null}</td>
+                    <td>
+                      {it.description}
+                      {it.excluded ? <span className="hint-inline"> · excluded in source</span> : null}
+                      {lineNote?.(it) ? <span className="hint-inline"> · {lineNote(it)}</span> : null}
+                    </td>
                     <td style={{ textAlign: "right" }}>{it.qty}</td>
                     <td>{it.unit}</td>
                     <td style={{ textAlign: "right" }}>{it.unit_price == null ? "" : fmt(num(it.unit_price))}</td>
@@ -1447,6 +1459,13 @@ function PiSourcePickModal({
       </div>
     </Modal>
   );
+}
+
+/** 문서 줄 같음 판정 — 라인 ID 우선, 없으면 품번+품명. */
+function ciLineKey(it: DocumentWorkItem): string {
+  const lid = (it.lid || "").trim();
+  if (lid) return `lid:${lid}`;
+  return `pn:${(it.part_no || "").trim().toLowerCase()}|${(it.description || "").trim().toLowerCase()}`;
 }
 
 function docAutoPiNo(data: DocumentDetail): string {
@@ -2092,6 +2111,30 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
     ? (data.ci.shipping?.hs_code || "")
     : (baseItems || []).find((i) => i.hs_code)?.hs_code || tpl?.shipping?.hs_code || "";
   const [items, setItems] = useState<DocumentWorkItem[]>(lineHsItems(baseItems, firstHs));
+  // Load P/O… 고르기 창 — 이 오더(P/O)의 줄 중 이번 포장에 실린 것만 고른다.
+  const [pickOpen, setPickOpen] = useState(false);
+  const ciPoSource: PiSource = {
+    id: data.order.id,
+    label: data.order.po_no || `Order #${data.order.id}`,
+    date: data.order.date || "",
+    status: data.order.status || "",
+    currency: data.order.doc_defaults?.currency || currency,
+    discount: "",
+    items: data.order.items || [],
+  };
+  // 다른 포장 CI 에 이미 실린 줄 → 그 CI 번호.
+  const onOtherCi = useMemo(() => {
+    const m = new Map<string, string>();
+    (data.cis || []).forEach((c, i) => {
+      if (data.ci && c.id === data.ci.id && !pkg.isNew) return;
+      for (const it of c.items || []) {
+        if (it.excluded) continue;
+        const k = ciLineKey(it);
+        if (!m.has(k)) m.set(k, c.ci_no || `CI ${i + 1}`);
+      }
+    });
+    return m;
+  }, [data.cis, data.ci, pkg.isNew]);
   // Incoterms · Payment Terms — CI/PDF/Excel 의 Shipping Information 에 출력.
   // 새 포장은 대표 CI 의 조건을 잇되 부대비용·할인은 비운다(대표 CI 에 이미 실렸다).
   function initialTerms(): Record<string, string> {
@@ -2251,8 +2294,9 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
                 Load remaining items
               </button>
             ) : null}
-            <button className="btn sm" disabled={busy} onClick={() => setGoods(normalizeItems(data.order.items))}>
-              Load order items
+            <button className="btn sm" disabled={busy} onClick={() => setPickOpen(true)}
+              title="Pick the lines of this customer P/O to put on this CI">
+              Load P/O…
             </button>
           </>
         }
@@ -2260,6 +2304,25 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
         // Items total − Discount = Subtotal(할인 후 물품가) → + Freight + Packing + Insurance + VAT = Total.
         footerRows={invoiceFooterRows({ subtotal, discount, setDiscount, freight, setFreight, packing, setPacking, insurance, setInsurance, vatRate, vatAmount, totalInvoiceValue, currency, mergeCharges: true, other })}
       />
+      {pickOpen ? (
+        <PiSourcePickModal
+          title="Load P/O lines into Commercial Invoice"
+          hint="Pick the lines of this customer P/O shipped in this package. Lines already on another package's CI are marked and left unticked."
+          sources={{ orders: [ciPoSource], quotes: [] }}
+          initialKey={`order:${ciPoSource.id}`}
+          hasItems={goods.some((it) => (it.part_no || "").trim() || (it.description || "").trim())}
+          lineNote={(it) => {
+            const on = onOtherCi.get(ciLineKey(it));
+            return on ? `on ${on}` : null;
+          }}
+          onLoad={(_src, _kind, rows, append) => {
+            const loaded = normalizeItems(rows);
+            setGoods(append ? [...goods.filter((it) => (it.part_no || "").trim() || (it.description || "").trim()), ...loaded] : loaded);
+            setPickOpen(false);
+          }}
+          onClose={() => setPickOpen(false)}
+        />
+      ) : null}
       {split.show || pkg.isNew ? (
         <PackageSplitPanel
           split={split}
