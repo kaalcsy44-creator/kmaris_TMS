@@ -1618,14 +1618,30 @@ function workItemsToTax(items: DocumentWorkItem[] | undefined | null): TaxInvoic
   });
 }
 
+/** PI·CI 총액 할인(terms.discount, 양수 금액)을 청구 품목의 마이너스 "DISCOUNT" 한 줄로 붙인다.
+ *  AR 엔 별도 할인 칸이 없다 — 서버의 PI→AR 자동 생성(_core.ar_from_pi)과 같은 방식. */
+function withDocDiscount(items: TaxInvoiceItem[], terms: Record<string, unknown> | null | undefined): TaxInvoiceItem[] {
+  const disc = Math.abs(num(terms?.discount as number | string | undefined));
+  if (!items.length || !disc) return items;
+  return [...items, { description: "DISCOUNT", part_no: "", qty: 1, unit_price: -disc, amount: -disc } as TaxInvoiceItem];
+}
+
+/** PI·CI 의 부대비용(terms.freight/packing/insurance) → 청구서 부대비용 입력값. */
+const docTermsToCharges = (terms: Record<string, unknown> | null | undefined): ChargeForm =>
+  chargesToForm({
+    freight: terms?.freight as number | string | undefined,
+    packing: terms?.packing as number | string | undefined,
+    insurance: terms?.insurance as number | string | undefined,
+  });
+
 /** CI 품목 → 세금계산서 청구 품목. CI가 없으면 빈 배열. */
 function ciItemsToTax(d: DocumentDetail | null): TaxInvoiceItem[] {
-  return workItemsToTax(d?.ci?.items);
+  return withDocDiscount(workItemsToTax(d?.ci?.items), d?.ci?.terms as Record<string, unknown> | undefined);
 }
 
 /** PI(프로포마) 품목 → 세금계산서 청구 품목. CI가 아직 없을 때의 대체 소스. */
 function piItemsToTax(d: DocumentDetail | null): TaxInvoiceItem[] {
-  return workItemsToTax(d?.pi?.items);
+  return withDocDiscount(workItemsToTax(d?.pi?.items), d?.pi?.terms as Record<string, unknown> | undefined);
 }
 
 /** P/O(오더) 품목 → 세금계산서 청구 품목. CI·PI 가 모두 없을 때의 대체 소스. */
@@ -1701,6 +1717,8 @@ function ArAddForm({
   const [piItems, setPiItems] = useState<TaxInvoiceItem[]>([]);
   // CI·PI 가 모두 없을 때의 대체 소스 — 오더(P/O) 품목. "Load P/O" 로 표에 채운다.
   const [poItems, setPoItems] = useState<TaxInvoiceItem[]>([]);
+  // Load CI/PI 때 함께 따라오는 그 문서의 부대비용(Freight·Packing·Insurance). P/O 는 없음.
+  const [srcCharges, setSrcCharges] = useState<ChargeForm>(emptyCharges);
   // 청구처(Bill to) 선택지 — 저장된 고객 정보(담당자·이메일·연락처·세금계산서 수신메일).
   const [billOpts, setBillOpts] = useState<{
     taxInvoiceEmail: string;
@@ -1746,6 +1764,10 @@ function ArAddForm({
         setCiItems(ci);
         setPiItems(pi);
         setPoItems(po);
+        const srcCh = ci.length
+          ? docTermsToCharges(d.ci?.terms as Record<string, unknown> | undefined)
+          : pi.length ? docTermsToCharges(d.pi?.terms as Record<string, unknown> | undefined) : emptyCharges;
+        setSrcCharges(srcCh);
         setBillOpts({
           taxInvoiceEmail,
           contactName: flatContact,
@@ -1761,6 +1783,8 @@ function ArAddForm({
           // 송장번호 = P/O번호+"-INV"(비어있을 때만). 항목은 CI(없으면 P/O) 품목을 기본값으로 불러온다.
           invoice_no: f.invoice_no || d.pi?.pi_no || autoInv,
           items: f.items.length ? f.items : auto,
+          // 품목을 원본 문서에서 처음 채울 때만 그 문서의 부대비용도 같이 채운다.
+          charges: f.items.length ? f.charges : { ...f.charges, ...srcCh },
           // 청구처는 고객 마스터값을 기본으로 채운다(사용자가 덮어쓰면 유지).
           // 세금계산서 수신메일을 최우선, 없으면 대표 이메일. 담당자/연락처는 대표(primary) 기준.
           bill_to_tax_id: f.bill_to_tax_id || d.order.customer_tax_id || "",
@@ -1830,7 +1854,12 @@ function ArAddForm({
   // 상거래 문서에서 제외한 행은 제외 상태 그대로 들어온다 — 청구서에서 되살리려면 Restore.
   const loadItems = ciItems.length ? ciItems : piItems.length ? piItems : poItems;
   const loadLabel = ciItems.length ? "Load CI" : piItems.length ? "Load PI" : "Load P/O";
-  const loadSource = () => { setItems(loadItems.map((it) => ({ ...it }))); sel.clear(); };
+  // 할인은 DISCOUNT 줄로 품목에 들어 있고, 부대비용도 원본 문서 값으로 함께 맞춘다.
+  const loadSource = () => {
+    setItems(loadItems.map((it) => ({ ...it })));
+    if (ciItems.length || piItems.length) setForm((f) => ({ ...f, charges: { ...f.charges, ...srcCharges } }));
+    sel.clear();
+  };
   const loadDisabled = loadItems.length === 0;
   // 이 딜(프로젝트)의 고객 견적들 — 추가비용 견적도 4단계에 함께 서 있다. 추가 청구서를
   // 끊을 때 그 견적의 품목을 그대로 끌어오면 같은 값을 두 번 적지 않는다.
