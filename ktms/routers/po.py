@@ -330,6 +330,9 @@ def po_work_options():
                 "vessel_id": q.vessel_id,
                 "vessel": vessel_names.get(q.vessel_id, "") if q.vessel_id else "",
                 "status": _enum_val(q.status),
+                # 견적일·발송일 — 5단계 "Load customer quote" 고르기 창에서 견적서를 가르는 데 쓴다.
+                "date": q.date or "",
+                "sent_date": q.sent_date or ((q.sent_at or "")[:10]),
                 "currency": q.currency or "USD",
                 "amount": round(_quotation_total(q.items or [], getattr(q, "discount_pct", 0) or 0), 2),
                 # 총액 할인율(%) — 오더로 불러올 때 단가에 반영해 최종가(할인가)로 받는다.

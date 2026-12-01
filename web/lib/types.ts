@@ -660,6 +660,8 @@ export type PoWorkOptions = {
     vessel_id: number | null;
     vessel: string;
     status: string;
+    date?: string; // 견적일
+    sent_date?: string; // 발송일(미발송이면 "")
     currency: string;
     amount: number;
     discount_pct?: number; // 견적 총액 할인율(%) — 오더로 불러올 때 오더 할인율로 이어받는다

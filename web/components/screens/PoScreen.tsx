@@ -400,21 +400,38 @@ function OrderDetailModal({
 
   // "Load customer quote" — 이 프로젝트의 고객 견적(4단계) 품목·금액으로 채운다.
   // (별도 Customer P/O 파일이 없을 때, 견적 그대로 주문 품목으로 불러오기 위함.)
-  function loadCustomerQuoteItems() {
+  // 딜에 견적서가 여럿(품목 범위가 서로 다름)일 수 있어 고르기 창에서 견적서·줄을 고른다.
+  const [pickOpen, setPickOpen] = useState(false);
+  const dealQuotes = useMemo(() => {
     const qno = detail?.quotation_no && detail.quotation_no !== "-" ? detail.quotation_no : "";
     const rno = detail?.rfq_no && detail.rfq_no !== "-" ? detail.rfq_no : "";
-    const rfqIdOfProject = rno ? options.rfqs.find((r) => r.rfq_no === rno)?.id : undefined;
-    const q = options.quotations.find(
-      (x) => (qno && x.qtn_no === qno) || (rfqIdOfProject != null && x.rfq_id === rfqIdOfProject)
-    );
-    if (!q) {
+    const rid = order?.rfq_id || (rno ? options.rfqs.find((r) => r.rfq_no === rno)?.id : undefined);
+    return options.quotations.filter((x) => (rid != null && x.rfq_id === rid) || (qno && x.qtn_no === qno));
+  }, [detail, order, options.quotations, options.rfqs]);
+  const otherOrders = useMemo(
+    () => options.orders.filter((o) => o.id !== orderId && order?.rfq_id && o.rfq_id === order.rfq_id),
+    [options.orders, orderId, order]
+  );
+
+  function loadCustomerQuoteItems() {
+    if (!dealQuotes.length) {
       setErr("Linked customer quotation not found.");
       return;
     }
+    setErr(null);
+    setPickOpen(true);
+  }
+
+  function applyPickedQuote(q: QuoteOpt, rows: PoWorkItem[], append: boolean) {
     setCurrency(q.currency || currency);
-    setItems(q.items.length ? quoteItemsForOrder(q, terms.decimals) : [blankItem()]);
+    setItems((prev) => {
+      const kept = append ? prev.filter((it) => it.part_no.trim() || it.description.trim()) : [];
+      const next = [...kept, ...rows];
+      return next.length ? next : [blankItem()];
+    });
     setDiscountPct(Number(q.discount_pct || 0));
-    setOcrMsg(`Loaded ${q.items.length} item(s) from quotation ${q.qtn_no}${discountNote(q)}.`);
+    setOcrMsg(`Loaded ${countedItems(rows).length} line(s) from quotation ${q.qtn_no}${discountNote(q)}.`);
+    setPickOpen(false);
   }
 
   function matchByName<T extends { name: string }>(
@@ -715,13 +732,23 @@ function OrderDetailModal({
                   className="btn sm"
                   onClick={loadCustomerQuoteItems}
                   disabled={busy}
-                  title="Load items and amounts from this project's customer quotation (when there is no separate P/O file)"
+                  title="Pick a customer quotation of this project and the lines this P/O covers"
                 >
                   Load customer quote
                 </button>
               ) : null
             }
           />
+          {pickOpen ? (
+            <QuotePickModal
+              quotes={dealQuotes}
+              otherOrders={otherOrders}
+              decimals={terms.decimals}
+              hasItems={items.some((it) => it.part_no.trim() || it.description.trim())}
+              onLoad={applyPickedQuote}
+              onClose={() => setPickOpen(false)}
+            />
+          ) : null}
           <DiscountSummary
             subtotal={orderSubtotal(items)}
             discountPct={discountPct ?? 0}
@@ -1534,6 +1561,7 @@ function CustomerPoNewForm({
   const [promised, setPromised] = useState("");
   const [items, setItems] = useState<PoWorkItem[]>([blankItem()]);
   const [discountPct, setDiscountPct] = useState(0); // 총액 할인율(%) — 견적과 같은 뜻
+  const [loadedQuoteId, setLoadedQuoteId] = useState<number | null>(null); // Load customer quote 로 불러온 견적
   const [terms, setTerms] = useState<QuotationTerms>(withDefaultTerms());
   const [ocrFiles, setOcrFiles] = useState<RfqSourceFile[]>([]); // Auto-fill 소스 파일 목록(영구 보관)
   const [busy, setBusy] = useState(false);
@@ -1667,7 +1695,8 @@ function CustomerPoNewForm({
       const r = await createOrder({
         customer_id: customerId,
         vessel_id: vesselId === "" ? null : vesselId,
-        quotation_id: null,
+        // 견적서에서 불러왔으면 그 견적에 잇는다(개요의 Quote → P/O 연결).
+        quotation_id: loadedQuoteId,
         rfq_id: rfqId === "" ? null : rfqId,
         po_no: poNo,
         date,
@@ -1684,6 +1713,7 @@ function CustomerPoNewForm({
       setPromised("");
       setItems([blankItem()]);
       setDiscountPct(0);
+      setLoadedQuoteId(null);
       setTerms(withDefaultTerms());
       setOcrFiles([]);
       onChanged();
@@ -1696,19 +1726,38 @@ function CustomerPoNewForm({
 
   // 이 프로젝트(임베드) 또는 선택한 Link RFQ의 고객 견적 — 품목·통화를 그대로 불러온다.
   const linkedRfqId = projectRfqId ?? (rfqId === "" ? null : rfqId);
-  const linkedQuote =
-    linkedRfqId != null ? options.quotations.find((q) => q.rfq_id === linkedRfqId) : undefined;
+  // 딜의 고객 견적 전부 — 견적서마다 품목 범위가 달라 고르기 창에서 견적서·줄을 고른다.
+  const dealQuotes = useMemo(
+    () => (linkedRfqId != null ? options.quotations.filter((q) => q.rfq_id === linkedRfqId) : []),
+    [linkedRfqId, options.quotations]
+  );
+  const linkedQuote = dealQuotes[0];
+  const otherOrders = useMemo(
+    () => (linkedRfqId != null ? options.orders.filter((o) => o.rfq_id === linkedRfqId) : []),
+    [linkedRfqId, options.orders]
+  );
+  const [pickOpen, setPickOpen] = useState(false);
 
   function loadCustomerQuote() {
     if (!linkedQuote) {
       setErr("Linked customer quotation not found for this project.");
       return;
     }
-    setCurrency(linkedQuote.currency || currency);
-    setItems(linkedQuote.items.length ? quoteItemsForOrder(linkedQuote, terms.decimals) : [blankItem()]);
-    setDiscountPct(Number(linkedQuote.discount_pct || 0));
-    setOcrMsg(`Loaded ${linkedQuote.items.length} item(s) from quotation ${linkedQuote.qtn_no}${discountNote(linkedQuote)}.`);
     setErr(null);
+    setPickOpen(true);
+  }
+
+  function applyPickedQuote(q: QuoteOpt, rows: PoWorkItem[], append: boolean) {
+    setCurrency(q.currency || currency);
+    setItems((prev) => {
+      const kept = append ? prev.filter((it) => it.part_no.trim() || it.description.trim()) : [];
+      const next = [...kept, ...rows];
+      return next.length ? next : [blankItem()];
+    });
+    setDiscountPct(Number(q.discount_pct || 0));
+    setLoadedQuoteId(q.id);
+    setOcrMsg(`Loaded ${countedItems(rows).length} line(s) from quotation ${q.qtn_no}${discountNote(q)}.`);
+    setPickOpen(false);
   }
 
   return (
@@ -1856,13 +1905,23 @@ function CustomerPoNewForm({
               className="btn sm"
               onClick={loadCustomerQuote}
               disabled={busy || !linkedQuote}
-              title={linkedQuote ? "Load items and amounts from this project's customer quotation" : "No customer quotation for this project"}
+              title={linkedQuote ? "Pick a customer quotation of this project and the lines this P/O covers" : "No customer quotation for this project"}
             >
               Load customer quote
             </button>
           ) : null
         }
       />
+      {pickOpen ? (
+        <QuotePickModal
+          quotes={dealQuotes}
+          otherOrders={otherOrders}
+          decimals={terms.decimals}
+          hasItems={items.some((it) => it.part_no.trim() || it.description.trim())}
+          onLoad={applyPickedQuote}
+          onClose={() => setPickOpen(false)}
+        />
+      ) : null}
 
       <DiscountSummary
         subtotal={orderSubtotal(items)}
@@ -2841,6 +2900,219 @@ function roundPoItem(it: PoWorkItem, n: number): PoWorkItem {
   }
   const unit_price = roundTo(up, n);
   return { ...it, unit_price, amount: roundTo(Number(it.qty || 1) * unit_price, n) };
+}
+
+type QuoteOpt = PoWorkOptions["quotations"][number];
+
+/** 줄 같음 판정 열쇠 — 라인 ID 가 있으면 그것, 없으면 품번+품명. */
+function lineKey(it: PoWorkItem): string {
+  const lid = (it.lid || "").trim();
+  if (lid) return `lid:${lid}`;
+  return `pn:${(it.part_no || "").trim().toLowerCase()}|${(it.description || "").trim().toLowerCase()}`;
+}
+
+/**
+ * "Load customer quote" 고르기 창 — 딜에 고객 견적이 여러 장(품목 범위가 서로 다름)이고
+ * P/O 가 일부 품목만 오는 경우를 위해, 어느 견적서의 어느 줄을 불러올지 고른다.
+ * 다른 오더에 이미 들어간 줄은 "Ordered" 로 표시하고 기본 선택에서 뺀다.
+ */
+function QuotePickModal({
+  quotes,
+  otherOrders,
+  decimals,
+  hasItems,
+  onLoad,
+  onClose,
+}: {
+  quotes: QuoteOpt[];
+  otherOrders: PoWorkOptions["orders"];
+  decimals?: number | null;
+  hasItems: boolean;
+  onLoad: (q: QuoteOpt, rows: PoWorkItem[], append: boolean) => void;
+  onClose: () => void;
+}) {
+  // 기본 선택: 발송된 견적 중 가장 최근(없으면 가장 최근 견적).
+  const initial = quotes.find((q) => q.sent_date) ?? quotes[0];
+  const [qid, setQid] = useState<number | null>(initial?.id ?? null);
+  const q = quotes.find((x) => x.id === qid) ?? null;
+  const rows = useMemo(() => (q ? quoteItemsForOrder(q, decimals) : []), [q, decimals]);
+
+  // 이미 다른 오더에 들어간 줄 → 그 오더 P/O 번호들.
+  const orderedBy = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const o of otherOrders) {
+      for (const it of o.items || []) {
+        if (isOptionRow(it) || it.excluded) continue;
+        const k = lineKey(it);
+        const label = o.po_no || o.project_no || `#${o.id}`;
+        const arr = m.get(k) ?? [];
+        if (!arr.includes(label)) arr.push(label);
+        m.set(k, arr);
+      }
+    }
+    return m;
+  }, [otherOrders]);
+
+  const defaultPicked = (rs: PoWorkItem[]) =>
+    new Set(rs.map((it, i) => (!isOptionRow(it) && !it.excluded && !orderedBy.has(lineKey(it)) ? i : -1)).filter((i) => i >= 0));
+  const [picked, setPicked] = useState<Set<number>>(() => defaultPicked(rows));
+  const [append, setAppend] = useState(false);
+  useEffect(() => {
+    setPicked(defaultPicked(rows));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  const lineIdx = rows.map((it, i) => (isOptionRow(it) ? -1 : i)).filter((i) => i >= 0);
+  const allOn = lineIdx.length > 0 && lineIdx.every((i) => picked.has(i));
+  const pickedTotal = rows.reduce((s, it, i) => s + (picked.has(i) && !it.excluded ? Number(it.amount || 0) : 0), 0);
+  const fmt = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+  function toggle(i: number) {
+    setPicked((prev) => {
+      const n = new Set(prev);
+      if (n.has(i)) n.delete(i);
+      else n.add(i);
+      return n;
+    });
+  }
+
+  function load() {
+    if (!q) return;
+    // 옵션 제목 행은 그 아래 고른 줄이 하나라도 있을 때만 남긴다.
+    const out: PoWorkItem[] = [];
+    let pendingTitle: PoWorkItem | null = null;
+    rows.forEach((it, i) => {
+      if (isOptionRow(it)) {
+        pendingTitle = it;
+        return;
+      }
+      if (!picked.has(i)) return;
+      if (pendingTitle) {
+        out.push(pendingTitle);
+        pendingTitle = null;
+      }
+      out.push({ ...it, excluded: undefined });
+    });
+    onLoad(q, out, append);
+  }
+
+  return (
+    <Modal title="Load customer quote" onClose={onClose} form wide>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
+        <div className="hint-inline">
+          Choose the quotation and the lines this P/O covers. Lines already in another order are marked and left unticked.
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table className="mini" style={{ width: "100%" }}>
+            <thead>
+              <tr>
+                <th style={{ width: 28 }} />
+                <th>Quotation No.</th>
+                <th>Date</th>
+                <th>Sent</th>
+                <th>Status</th>
+                <th style={{ textAlign: "right" }}>Items</th>
+                <th style={{ textAlign: "right" }}>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quotes.map((x) => (
+                <tr
+                  key={x.id}
+                  onClick={() => setQid(x.id)}
+                  style={{ cursor: "pointer", background: x.id === qid ? "var(--accent-soft, #eef4ff)" : undefined }}
+                >
+                  <td>
+                    <input type="radio" checked={x.id === qid} onChange={() => setQid(x.id)} />
+                  </td>
+                  <td><b>{x.qtn_no || `#${x.id}`}</b></td>
+                  <td>{x.date || "—"}</td>
+                  <td>{x.sent_date || "—"}</td>
+                  <td>{tr(x.status)}</td>
+                  <td style={{ textAlign: "right" }}>{countedItems(x.items).length}</td>
+                  <td style={{ textAlign: "right" }}>
+                    {x.currency} {fmt(Number(x.amount || 0))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {q ? (
+          <div style={{ overflowX: "auto", maxHeight: "50vh", overflowY: "auto" }}>
+            <table className="mini" style={{ width: "100%" }}>
+              <thead>
+                <tr>
+                  <th style={{ width: 28 }}>
+                    <input
+                      type="checkbox"
+                      checked={allOn}
+                      onChange={() => setPicked(allOn ? new Set() : new Set(lineIdx))}
+                    />
+                  </th>
+                  <th>Part No.</th>
+                  <th>Description</th>
+                  <th style={{ textAlign: "right" }}>Qty</th>
+                  <th>Unit</th>
+                  <th style={{ textAlign: "right" }}>Unit price</th>
+                  <th style={{ textAlign: "right" }}>Amount</th>
+                  <th>Ordered</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((it, i) =>
+                  isOptionRow(it) ? (
+                    <tr key={i}>
+                      <td />
+                      <td colSpan={7}><b>{it.description}</b></td>
+                    </tr>
+                  ) : (
+                    <tr key={i} onClick={() => toggle(i)} style={{ cursor: "pointer", opacity: picked.has(i) ? 1 : 0.55 }}>
+                      <td>
+                        <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} onClick={(e) => e.stopPropagation()} />
+                      </td>
+                      <td>{it.part_no}</td>
+                      <td>{it.description}</td>
+                      <td style={{ textAlign: "right" }}>{it.qty}</td>
+                      <td>{it.unit}</td>
+                      <td style={{ textAlign: "right" }}>{it.unit_price == null ? "" : fmt(Number(it.unit_price))}</td>
+                      <td style={{ textAlign: "right" }}>{it.amount == null ? "" : fmt(Number(it.amount))}</td>
+                      <td>
+                        {orderedBy.has(lineKey(it)) ? (
+                          <span className="hint-inline">✓ {orderedBy.get(lineKey(it))!.join(", ")}</span>
+                        ) : it.excluded ? (
+                          <span className="hint-inline">excluded in quote</span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="hint-inline">No customer quotation for this project.</div>
+        )}
+
+        <div className="form-actions" style={{ alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span>
+            <b>{picked.size}</b> line(s) · {q?.currency} {fmt(pickedTotal)}
+          </span>
+          {hasItems ? (
+            <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={append} onChange={(e) => setAppend(e.target.checked)} />
+              Append to current items (instead of replacing)
+            </label>
+          ) : null}
+          <button className="btn primary" onClick={load} disabled={!q || picked.size === 0}>
+            Load {picked.size} line(s)
+          </button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 function discountNote(q: { discount_pct?: number }): string {
