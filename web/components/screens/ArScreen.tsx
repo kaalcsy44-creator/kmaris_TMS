@@ -1634,9 +1634,24 @@ const docTermsToCharges = (terms: Record<string, unknown> | null | undefined): C
     insurance: terms?.insurance as number | string | undefined,
   });
 
-/** CI 품목 → 세금계산서 청구 품목. CI가 없으면 빈 배열. */
+/** 이 P/O 의 CI 전부 — 포장별로 나눠 보낸 오더는 CI 가 여러 장이고, 청구는 그 합이다. */
+const allCis = (d: DocumentDetail | null) => (d?.cis?.length ? d.cis : d?.ci ? [d.ci] : []);
+
+/** CI 품목 → 세금계산서 청구 품목(모든 포장 CI 를 합친다 — 포장마다 할인 줄 포함). CI가 없으면 빈 배열. */
 function ciItemsToTax(d: DocumentDetail | null): TaxInvoiceItem[] {
-  return withDocDiscount(workItemsToTax(d?.ci?.items), d?.ci?.terms as Record<string, unknown> | undefined);
+  return allCis(d).flatMap((c) => withDocDiscount(workItemsToTax(c.items), c.terms as Record<string, unknown> | undefined));
+}
+
+/** 모든 포장 CI 의 부대비용 합. */
+function ciChargesSum(d: DocumentDetail | null): ChargeForm {
+  const sum = { freight: 0, packing: 0, insurance: 0 };
+  for (const c of allCis(d)) {
+    const t = (c.terms ?? {}) as Record<string, unknown>;
+    sum.freight += num(t.freight as number | string | undefined);
+    sum.packing += num(t.packing as number | string | undefined);
+    sum.insurance += num(t.insurance as number | string | undefined);
+  }
+  return chargesToForm(sum);
 }
 
 /** PI(프로포마) 품목 → 세금계산서 청구 품목. CI가 아직 없을 때의 대체 소스. */
@@ -1765,7 +1780,7 @@ function ArAddForm({
         setPiItems(pi);
         setPoItems(po);
         const srcCh = ci.length
-          ? docTermsToCharges(d.ci?.terms as Record<string, unknown> | undefined)
+          ? ciChargesSum(d)
           : pi.length ? docTermsToCharges(d.pi?.terms as Record<string, unknown> | undefined) : emptyCharges;
         setSrcCharges(srcCh);
         setBillOpts({

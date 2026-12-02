@@ -1170,13 +1170,14 @@ export function ProjectProformaInvoice({
     if (!rfqId) return;
     setLoading(true);
     setError(null);
-    fetchProjectDocContext(rfqId)
+    // 견적 탭마다 그 견적의 PI — 견적이 여러 장(→ P/O 여러 건)인 딜은 P/O 전 PI 도 견적마다 따로다.
+    fetchProjectDocContext(rfqId, quotationId)
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "Error"))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, [rfqId]);
+  useEffect(load, [rfqId, quotationId]);
 
   function afterChange() {
     invalidateCache("dashboard");
@@ -1205,10 +1206,20 @@ export function ProjectProformaInvoice({
         },
       }
     : data;
-  return service ? (
-    <ServiceProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={{ rfqId }} />
-  ) : (
-    <ProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={{ rfqId }} preferQuoteId={quotationId} />
+  const target = { rfqId, quotationId };
+  return (
+    <>
+      {data.order.id ? (
+        <div className="hint-inline doc-link-note">
+          This PI belongs to customer P/O <b>{data.order.po_no || `#${data.order.id}`}</b> — the same document opens in stage 7 for that P/O.
+        </div>
+      ) : null}
+      {service ? (
+        <ServiceProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={target} />
+      ) : (
+        <ProformaInvoiceTab key={key} data={view} onChanged={afterChange} target={target} preferQuoteId={quotationId} />
+      )}
+    </>
   );
 }
 

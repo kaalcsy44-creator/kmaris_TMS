@@ -702,6 +702,9 @@ class ProformaInvoice(Base):
     order_id   = Column(Integer, ForeignKey("orders.id"))
     # 오더보다 먼저 만들어진 PI 가 어느 딜의 것인지 — 오더가 생기기 전의 유일한 소속.
     rfq_id     = Column(Integer, ForeignKey("rfqs.id"), nullable=True)
+    # 4단계에서 어느 고객 견적으로 만든 PI 인가(NULL = 옛 PI·견적 무관). 견적이 여러 장인 딜은
+    # P/O 전 PI 도 견적마다 따로 있고, 그 견적으로 P/O 가 등록되면 그 오더에 붙는다.
+    quotation_id = Column(Integer, nullable=True)
     date       = Column(String(10))
     currency   = Column(String(10), default="USD")
     vat_rate   = Column(Float, default=0.0)

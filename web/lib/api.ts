@@ -1056,15 +1056,17 @@ export function updateDocumentMilestone(
  *  Proforma Invoice 는 4단계(견적 발송·선급금 청구)에서도 만드는데 그때는 오더가 없어
  *  딜에 달아 둔다. 서버가 같은 한 장으로 이어 주므로 화면은 어느 쪽으로 불러도 된다. */
 /** ciId: 포장별로 나눈 CI 중 어느 것(CI·PL·Shipping Mark 내려받기). 없으면 대표 CI. */
-export type DocTarget = { orderId: number; ciId?: number } | { rfqId: number };
+export type DocTarget = { orderId: number; ciId?: number } | { rfqId: number; quotationId?: number };
 
 export function docApiBase(t: DocTarget): string {
   return "orderId" in t ? `/api/admin/documents/${t.orderId}` : `/api/admin/projects/${t.rfqId}`;
 }
+/** 4단계(프로젝트) PI 는 보고 있는 견적 탭을 함께 보낸다 — 견적마다 P/O·PI 가 따로인 딜. */
+const projQ = (t: DocTarget) => ("rfqId" in t && t.quotationId ? `?quotation_id=${t.quotationId}` : "");
 
 /** 4단계 Proforma Invoice 화면의 문서 문맥 — 오더 상세와 같은 모양(오더 없으면 order.id = 0). */
-export function fetchProjectDocContext(rfqId: number): Promise<DocumentDetail> {
-  return get<DocumentDetail>(`/api/admin/projects/${rfqId}/doc-context`);
+export function fetchProjectDocContext(rfqId: number, quotationId?: number): Promise<DocumentDetail> {
+  return get<DocumentDetail>(`/api/admin/projects/${rfqId}/doc-context${projQ({ rfqId, quotationId })}`);
 }
 
 export function saveProformaInvoice(
@@ -1079,11 +1081,11 @@ export function saveProformaInvoice(
     terms?: Record<string, string>;
   }
 ): Promise<{ ok: boolean; id: number; pi_no: string }> {
-  return post(`${docApiBase(target)}/pi`, body);
+  return post(`${docApiBase(target)}/pi${projQ(target)}`, body);
 }
 
 export function deleteProformaInvoice(target: DocTarget): Promise<{ ok: boolean }> {
-  return del(`${docApiBase(target)}/pi`);
+  return del(`${docApiBase(target)}/pi${projQ(target)}`);
 }
 
 export function saveCommercialInvoice(
@@ -1167,7 +1169,7 @@ export function documentDownloadUrl(
   target: DocTarget,
   kind: "pi/pdf" | "pi/xlsx" | "ci/pdf" | "ci/xlsx" | "sm/pdf" | "sm/xlsx" | "pl/pdf" | "pl/xlsx" | "tax/xlsx"
 ): string {
-  const q = "orderId" in target && /^(ci|pl|sm)\//.test(kind) ? ciQuery(target.ciId) : "";
+  const q = "orderId" in target ? (/^(ci|pl|sm)\//.test(kind) ? ciQuery(target.ciId) : "") : projQ(target);
   return `${API_BASE}${docApiBase(target)}/${kind}${q}`;
 }
 

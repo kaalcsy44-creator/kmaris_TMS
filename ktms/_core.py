@@ -3931,20 +3931,46 @@ def _document_detail_payload(session, order: Order) -> dict:
 # 그때는 오더가 없으므로 order_id 없이 rfq_id 만 달고 저장되고, 그 딜에 고객 P/O 가
 # 등록되는 순간 오더에 붙는다(create_order). 두 단계가 한 장을 나눠 쓰는 방식이다.
 
-def _project_pi(session, rfq_id: int):
+def _project_order(session, rfq_id: int, quotation_id: int | None = None):
+    """4단계(견적 탭)에서 보는 PI 가 매일 오더.
+
+    견적을 주지 않으면 예전처럼 대표 오더. 주면 그 견적으로 등록된 고객 P/O — 한 딜에 견적이
+    여러 장이고 견적마다 P/O 가 따로 나오면, 견적 A 탭의 PI 가 견적 B 의 오더에 붙으면 안 된다.
+    그 견적의 오더가 아직 없으면 None(P/O 전 PI). 단, 견적 연결 없이 등록된 옛 오더가 있는
+    딜은 어느 견적의 것인지 알 수 없으니 예전 규칙(대표 오더)을 따른다."""
+    if not quotation_id:
+        return _order_for_rfq(session, rfq_id)
+    orders = _orders_for_rfq(session, rfq_id)
+    hit = [o for o in orders if o.quotation_id == quotation_id]
+    if hit:
+        return hit[-1]
+    if any(not o.quotation_id for o in orders):
+        return _order_for_rfq(session, rfq_id)
+    return None
+
+
+def _orphan_pis(session, rfq_id: int):
+    return (session.query(ProformaInvoice)
+            .filter(ProformaInvoice.rfq_id == rfq_id, ProformaInvoice.order_id.is_(None))
+            .order_by(ProformaInvoice.id.desc()).all())
+
+
+def _project_pi(session, rfq_id: int, quotation_id: int | None = None):
     """이 프로젝트(딜)의 Proforma Invoice — 4·7단계가 같은 문서를 보게 하는 해석기.
 
-    대표 오더에 달린 PI 가 있으면 그것, 없으면 오더 없이 이 딜에 달린 PI.
-    (고객 P/O 가 여럿인 딜은 오더마다 PI 를 따로 둘 수 있는데, 4단계는 P/O 가 갈리기
-    전의 자리라 대표 오더의 PI 를 그 딜의 PI 로 본다.)"""
-    order = _order_for_rfq(session, rfq_id)
+    그 견적의 오더(없으면 대표 오더 — _project_order)에 달린 PI 가 있으면 그것, 없으면 오더
+    없이 이 딜에 달린 PI. 견적을 주면 그 견적으로 만든 P/O 전 PI 를 먼저 찾고, 없으면 견적이
+    정해지지 않은 옛 PI(quotation_id NULL)를 쓴다 — 다른 견적의 PI 는 집어 오지 않는다."""
+    order = _project_order(session, rfq_id, quotation_id)
     if order:
         pi = _latest_pi(session, order.id)
         if pi:
             return pi
-    return (session.query(ProformaInvoice)
-            .filter(ProformaInvoice.rfq_id == rfq_id, ProformaInvoice.order_id.is_(None))
-            .order_by(ProformaInvoice.id.desc()).first())
+    orphans = _orphan_pis(session, rfq_id)
+    if not quotation_id:
+        return orphans[0] if orphans else None
+    return (next((p for p in orphans if p.quotation_id == quotation_id), None)
+            or next((p for p in orphans if not p.quotation_id), None))
 
 
 def adopt_project_pi(session, order: Order) -> None:
@@ -3952,7 +3978,7 @@ def adopt_project_pi(session, order: Order) -> None:
 
     이걸 하지 않으면 4단계에서 쓴 PI 가 7단계에서 안 보인다 — 7단계는 오더로만 찾기
     때문이다. 붙이고 나면 이후 조회·발행·단계 판정이 모두 기존 경로(order_id) 그대로
-    같은 문서를 가리킨다."""
+    같은 문서를 가리킨다. 견적마다 따로 만든 PI 는 그 견적으로 등록된 오더에만 붙는다."""
     rfq_id = getattr(order, "rfq_id", None)
     if not rfq_id:
         q = (session.query(Quotation).filter_by(id=order.quotation_id).first()
@@ -3960,9 +3986,14 @@ def adopt_project_pi(session, order: Order) -> None:
         rfq_id = q.rfq_id if q else None
     if not rfq_id:
         return
-    orphan = (session.query(ProformaInvoice)
-              .filter(ProformaInvoice.rfq_id == rfq_id, ProformaInvoice.order_id.is_(None))
-              .order_by(ProformaInvoice.id.desc()).first())
+    if _latest_pi(session, order.id) is not None:
+        return   # 이미 PI 가 있는 오더(재저장 등)에 또 붙이지 않는다
+    orphans = _orphan_pis(session, rfq_id)
+    qid = getattr(order, "quotation_id", None)
+    orphan = (next((p for p in orphans if qid and p.quotation_id == qid), None)
+              or next((p for p in orphans if not p.quotation_id), None)
+              # 견적 연결 없이 등록한 오더 — 어느 견적 것인지 모르니 P/O 전 PI 가 하나뿐일 때만
+              or (orphans[0] if not qid and len(orphans) == 1 else None))
     if orphan is not None:
         orphan.order_id = order.id
         ar_from_pi(session, order, orphan)
@@ -4110,20 +4141,43 @@ def _pi_sources(session, rfq_id: int | None) -> dict:
     return {"orders": orders, "quotes": quotes}
 
 
-def _project_doc_context(session, rfq: RFQ) -> dict:
+def _pi_brief(pi, items) -> dict:
+    """화면용 PI 요약 — 오더 없는 4단계 문맥과 같은 모양."""
+    return {
+        "id": pi.id,
+        "pi_no": pi.pi_no or "",
+        "date": pi.date or "",
+        "currency": pi.currency or "USD",
+        "vat_rate": pi.vat_rate or 0.0,
+        "items": pi.items or [],
+        "shipping": pi.shipping or {},
+        "terms": pi.terms or {},
+        "missing": _missing_items(items, pi.items or []),
+    }
+
+
+def _project_doc_context(session, rfq: RFQ, quotation_id: int | None = None) -> dict:
     """4단계 Proforma Invoice 화면이 쓰는 문서 문맥 — `_document_detail_payload` 와 같은 모양.
 
     오더가 있으면 그 오더의 문맥을 그대로 돌려준다(7단계와 완전히 같은 값 = 한 장 공유).
+    견적(quotation_id)을 주면 그 견적으로 등록된 오더 — 견적마다 P/O 가 따로인 딜(_project_order).
     아직 없으면 오더 자리에 딜·견적에서 모은 값을 채운 '오더 없는 문맥'을 세운다:
     id 0, P/O 번호 없음, 품목은 고객 견적의 품목."""
-    order = _order_for_rfq(session, rfq.id)
+    order = _project_order(session, rfq.id, quotation_id)
     if order is not None:
-        return _document_detail_payload(session, order)
+        out = _document_detail_payload(session, order)
+        # 그 오더에 아직 PI 가 없으면 이 견적으로 만들어 둔 P/O 전 PI 를 보여 준다(저장하면 오더에 붙는다).
+        if not out.get("pi"):
+            pre = _project_pi(session, rfq.id, quotation_id)
+            if pre is not None and not pre.order_id:
+                out["pi"] = _pi_brief(pre, out["order"].get("items") or [])
+        return out
 
     cust = session.query(Customer).filter_by(id=rfq.customer_id).first() if rfq.customer_id else None
     vessel = session.query(Vessel).filter_by(id=rfq.vessel_id).first() if rfq.vessel_id else None
-    quo = _project_quotation(session, rfq.id)
-    pi = _project_pi(session, rfq.id)
+    quo = (session.query(Quotation).filter_by(id=quotation_id, rfq_id=rfq.id).first()
+           if quotation_id else None) or _project_quotation(session, rfq.id)
+    pi = _project_pi(session, rfq.id, quotation_id)
     items = _doc_items_from_quotation(quo)
     return {
         "order": {
@@ -4166,17 +4220,7 @@ def _project_doc_context(session, rfq: RFQ) -> dict:
         },
         "pod": None,
         "stage_done": {k: False for k in ("7", "8", "tax", "10")},
-        "pi": None if not pi else {
-            "id": pi.id,
-            "pi_no": pi.pi_no or "",
-            "date": pi.date or "",
-            "currency": pi.currency or "USD",
-            "vat_rate": pi.vat_rate or 0.0,
-            "items": pi.items or [],
-            "shipping": pi.shipping or {},
-            "terms": pi.terms or {},
-            "missing": _missing_items(items, pi.items or []),
-        },
+        "pi": None if not pi else _pi_brief(pi, items),
         "pi_sources": _pi_sources(session, rfq.id),
         # 나머지 문서는 오더가 생긴 뒤의 것들 — 이 문맥에선 언제나 비어 있다.
         "ci": None,
@@ -5803,6 +5847,7 @@ __all__ = [
     "_ocr_image_media_type",
     "_order_for_rfq",
     "_project_doc_context",
+    "_project_order",
     "_project_pi",
     "_project_quotation",
     "_perms_for",

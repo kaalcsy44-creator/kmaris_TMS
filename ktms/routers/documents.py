@@ -62,6 +62,7 @@ from _core import (
     _project_doc_context,
     _project_no_for_order,
     _project_no_map,
+    _project_order,
     _project_pi,
     _counted_rows,
     cached_aggregate,
@@ -603,23 +604,27 @@ def _rfq_or_404(s, rfq_id: int) -> RFQ:
 
 @app.get("/api/admin/projects/{rfq_id}/doc-context",
          dependencies=[Depends(require_token)])
-def project_doc_context(rfq_id: int):
-    """4단계 Proforma Invoice 화면의 문서 문맥 — 오더 상세와 같은 모양(오더 없으면 id 0)."""
+def project_doc_context(rfq_id: int, quotation_id: int = 0):
+    """4단계 Proforma Invoice 화면의 문서 문맥 — 오더 상세와 같은 모양(오더 없으면 id 0).
+    quotation_id: 보고 있는 견적 탭 — 견적마다 P/O·PI 가 따로인 딜에서 그 견적의 것을 연다."""
     s = get_session()
     try:
-        return _project_doc_context(s, _rfq_or_404(s, rfq_id))
+        return _project_doc_context(s, _rfq_or_404(s, rfq_id), quotation_id or None)
     finally:
         s.close()
 
 
 @app.post("/api/admin/projects/{rfq_id}/pi", dependencies=[Depends(require_token)])
-def save_project_proforma_invoice(rfq_id: int, body: ProformaInvoiceSave):
+def save_project_proforma_invoice(rfq_id: int, body: ProformaInvoiceSave, quotation_id: int = 0):
     s = get_session()
     try:
         _rfq_or_404(s, rfq_id)
-        order = _order_for_rfq(s, rfq_id)
-        pi = _apply_pi(s, _project_pi(s, rfq_id), body,
+        qid = quotation_id or None
+        order = _project_order(s, rfq_id, qid)
+        pi = _apply_pi(s, _project_pi(s, rfq_id, qid), body,
                        order_id=order.id if order else None, rfq_id=rfq_id)
+        if qid and not pi.quotation_id:
+            pi.quotation_id = qid   # 이 견적의 P/O 가 등록되면 그 오더에 붙는다(adopt_project_pi)
         s.flush()
         if order is not None and pi.order_id == order.id:
             ar_from_pi(s, order, pi)   # PI = 청구 — 9단계 AR 을 함께 세운다
@@ -630,10 +635,10 @@ def save_project_proforma_invoice(rfq_id: int, body: ProformaInvoiceSave):
 
 
 @app.delete("/api/admin/projects/{rfq_id}/pi", dependencies=[Depends(require_token)])
-def delete_project_proforma_invoice(rfq_id: int):
+def delete_project_proforma_invoice(rfq_id: int, quotation_id: int = 0):
     s = get_session()
     try:
-        pi = _project_pi(s, rfq_id)
+        pi = _project_pi(s, rfq_id, quotation_id or None)
         if not pi:
             raise HTTPException(status_code=404, detail="Proforma Invoice가 없습니다.")
         s.delete(pi)
@@ -643,13 +648,13 @@ def delete_project_proforma_invoice(rfq_id: int):
         s.close()
 
 
-def _project_pi_or_404(s, rfq_id: int):
+def _project_pi_or_404(s, rfq_id: int, quotation_id: int | None = None):
     """딜의 PI + 발행 payload — 오더가 있으면 오더 기준, 없으면 딜(고객·선박)에서 모은다."""
     rfq = _rfq_or_404(s, rfq_id)
-    pi = _project_pi(s, rfq_id)
+    pi = _project_pi(s, rfq_id, quotation_id)
     if not pi:
         raise HTTPException(status_code=404, detail="Proforma Invoice가 없습니다.")
-    order = _order_for_rfq(s, rfq_id)
+    order = _project_order(s, rfq_id, quotation_id)
     if order is not None:
         return pi, _pi_payload(s, order, pi)
     cust = s.query(Customer).filter_by(id=rfq.customer_id).first() if rfq.customer_id else None
@@ -662,10 +667,10 @@ def _project_pi_or_404(s, rfq_id: int):
 
 
 @app.get("/api/admin/projects/{rfq_id}/pi/pdf", dependencies=[Depends(require_token)])
-def project_proforma_invoice_pdf(rfq_id: int):
+def project_proforma_invoice_pdf(rfq_id: int, quotation_id: int = 0):
     s = get_session()
     try:
-        pi, payload = _project_pi_or_404(s, rfq_id)
+        pi, payload = _project_pi_or_404(s, rfq_id, quotation_id or None)
         return _doc_file_response(generate_pdf("proforma_invoice", payload),
                                   _doc_filename(pi.pi_no, "pdf", _doc_vessel_name(payload)),
                                   "application/pdf")
@@ -674,10 +679,10 @@ def project_proforma_invoice_pdf(rfq_id: int):
 
 
 @app.get("/api/admin/projects/{rfq_id}/pi/xlsx", dependencies=[Depends(require_token)])
-def project_proforma_invoice_xlsx(rfq_id: int):
+def project_proforma_invoice_xlsx(rfq_id: int, quotation_id: int = 0):
     s = get_session()
     try:
-        pi, payload = _project_pi_or_404(s, rfq_id)
+        pi, payload = _project_pi_or_404(s, rfq_id, quotation_id or None)
         return _doc_file_response(
             generate_pi_xlsx(payload), _doc_filename(pi.pi_no, "xlsx", _doc_vessel_name(payload)),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

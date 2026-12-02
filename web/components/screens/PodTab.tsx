@@ -99,10 +99,12 @@ export default function PodTab({
     const src = own ?? (slot.key && slot.key === slots[0].key ? flat : {});
     const f = Object.fromEntries(KEYS.map((k) => [k, String(src[k] ?? "")])) as Form;
     if (!f.handover_place && namedPlace) f.handover_place = namedPlace;
-    const carrier = String(slot.ci?.shipping?.carrier ?? "").trim();
+    // 운송 정보는 그 포장의 CI 에서, CI 가 아직 없으면(PI 로만 청구·출고한 오더) PI 에서 가져온다.
+    const ship = (slot.ci?.shipping ?? (cis.length ? undefined : data.pi?.shipping) ?? {}) as Record<string, unknown>;
+    const carrier = String(ship.carrier ?? "").trim();
     if (!f.carrier && carrier && !/^TB[CD]$/i.test(carrier)) f.carrier = carrier;
     // CI 의 B/L·AWB 칸에는 "TBD"·"Original B/L" 같은 말도 들어간다 — 번호일 때만 가져온다.
-    const awb = String(slot.ci?.shipping?.bl_awb_no ?? "").trim();
+    const awb = String(ship.bl_awb_no ?? "").trim();
     if (!f.transport_ref && /\d{4,}/.test(awb)) f.transport_ref = awb;
     return f;
   };
@@ -319,6 +321,33 @@ export default function PodTab({
             {wholePod ? "One POD covers the whole order." : `${got} / ${slots.length} PODs received — stage 8 completes when every package has its POD.`}
           </span>
         ) : null}
+      </div>
+
+      {/* ⓪ 이 배송이 어느 문서의 것인가 — P/O 가 여럿인 딜은 위 P/O 고르기로 바뀐다. */}
+      <div className="stage-card">
+        <div className="form-section-title">This delivery covers</div>
+        <dl className="intl-meta">
+          <div><dt>Customer P/O</dt><dd>{data.order.po_no || "—"}</dd></div>
+          <div><dt>Proforma Invoice</dt><dd>{data.pi?.pi_no || "—"}</dd></div>
+          <div>
+            <dt>{split ? "Packages (CI)" : "Commercial Invoice"}</dt>
+            <dd>
+              {cis.length
+                ? cis.map((c, i) => (split ? `#${i + 1} ${c.ci_no || ""}` : c.ci_no || "—")).join(" · ")
+                : data.pi ? "No CI yet — delivery recorded against the PI" : "No CI yet"}
+            </dd>
+          </div>
+          <div>
+            <dt>Items</dt>
+            <dd>
+              {(() => {
+                const src = (split ? cur.ci?.items : cis[0]?.items ?? data.pi?.items ?? data.order.items) ?? [];
+                const rows = src.filter((it) => !it.excluded && !it.carry_ar_id);
+                return rows.length ? `${rows.length} line(s)${split ? ` in package ${cur.label}` : ""}` : "—";
+              })()}
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {/* ① 거래조건 — 어디서 우리 책임이 끝나는지(Incoterms 인도 지점). 읽기 전용: 값의 정본은 P/O·견적. */}
