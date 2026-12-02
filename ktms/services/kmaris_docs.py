@@ -3098,6 +3098,17 @@ def _make_purchase_order_pdf(data: Dict[str, Any], company: Dict[str, Any]) -> b
     story.append(_p(f"<b>Total: {_money(total, currency, dec)}</b>", s["right"]))
     story.append(Spacer(1, 5 * mm))
 
+    # ── Remark ────────────────────────────────────────────────────────
+    # 편집 화면처럼 Terms & Conditions 위 같은 급의 섹션 — 한 줄 = 한 글머리.
+    po_remarks = quotation_remark_lines(terms)
+    if po_remarks:
+        story.append(section("Remark"))
+        story.append(Spacer(1, 2 * mm))
+        for line in po_remarks:
+            story.append(_p(f"• {line}", s["small"]))
+            story.append(Spacer(1, 1 * mm))
+        story.append(Spacer(1, 3 * mm))
+
     # ── Terms & Conditions ────────────────────────────────────────────
     story.append(section("Terms & Conditions"))
     story.append(Spacer(1, 2 * mm))
@@ -3108,8 +3119,6 @@ def _make_purchase_order_pdf(data: Dict[str, Any], company: Dict[str, Any]) -> b
         term_lines.append(f"Packing: {terms.get('packing')}")
     if terms.get("warranty"):
         term_lines.append(f"Warranty: {terms.get('warranty')}")
-    if terms.get("remarks"):
-        term_lines.append(f"Remarks: {terms.get('remarks')}")
     if not term_lines:
         term_lines.append("As per the terms agreed between K-MARIS and the supplier.")
     for line in term_lines:

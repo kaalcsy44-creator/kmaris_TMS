@@ -973,10 +973,13 @@ function VendorPoPdfPreviewButton({
   poId,
   filename,
   disabled,
+  beforeOpen,
 }: {
   poId: number;
   filename: string;
   disabled?: boolean;
+  /** 열기 전에 편집 내용을 저장한다 — false 면 열지 않는다. */
+  beforeOpen?: () => Promise<boolean>;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [saveName, setSaveName] = useState(filename);   // 서버가 붙인 발주서 번호 이름
@@ -986,6 +989,7 @@ function VendorPoPdfPreviewButton({
   async function open() {
     setBusy(true);
     try {
+      if (beforeOpen && !(await beforeOpen())) return;
       const res = await fetch(vendorPoPdfUrl(poId), {
         headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
       });
@@ -1373,21 +1377,27 @@ function VendorPoDetailModal({
     setErr(null);
   }
 
+  // 편집 중인 값을 서버에 저장(창은 닫지 않는다) — Save 와 Preview(저장본으로 PDF 를 만든다)가 같이 쓴다.
+  async function persist() {
+    // PO No. 는 사람이 고쳤을 때만 보낸다 — 번호를 안 바꾼 저장이 번호 중복 검사에 걸릴 일이 없게.
+    const newNo = poNo.trim();
+    await updatePurchaseOrder(id, {
+      vendor_id: vendorId === "" ? undefined : vendorId,
+      po_no: newNo && newNo !== (d?.po_no || "") ? newNo : undefined,
+      date: poDate,
+      currency,
+      status,
+      items: cleanItems(items),
+      terms,
+    });
+    return newNo;
+  }
+
   async function save() {
     setBusy(true);
     setErr(null);
     try {
-      // PO No. 는 사람이 고쳤을 때만 보낸다 — 번호를 안 바꾼 저장이 번호 중복 검사에 걸릴 일이 없게.
-      const newNo = poNo.trim();
-      await updatePurchaseOrder(id, {
-        vendor_id: vendorId === "" ? undefined : vendorId,
-        po_no: newNo && newNo !== (d?.po_no || "") ? newNo : undefined,
-        date: poDate,
-        currency,
-        status,
-        items: cleanItems(items),
-        terms,
-      });
+      const newNo = await persist();
       promptDriveSave(vendorPoDriveReq(newNo || d?.po_no || ""));
       onChanged();
       onClose();
@@ -1504,6 +1514,17 @@ function VendorPoDetailModal({
               <VendorPoPdfPreviewButton
                 poId={id}
                 filename={`${d.po_no || "PurchaseOrder"}.pdf`}
+                beforeOpen={!canWriteNow ? undefined : async () => {
+                  // 미리보기·다운로드는 저장본으로 만든다 — 방금 고친 Remark 등이 빠지지 않게 먼저 저장.
+                  setErr(null);
+                  try {
+                    await persist();
+                    return true;
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : "Save failed");
+                    return false;
+                  }
+                }}
               />
               <DriveSaveButton rfqId={poRfqId} folder="03 PO" build={() => vendorPoDriveReq(d.po_no || "")} />
             </div>

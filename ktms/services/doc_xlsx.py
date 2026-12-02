@@ -2004,6 +2004,16 @@ def make_purchase_order_xlsx(
         lines = sum(max(1, -(-len(x) // 110)) for x in str(text or "").split(chr(10)))
         ws.row_dimensions[row].height = 15 * lines
 
+    # ── Remark ─────────────────────────────────────────────────────────
+    # PDF·편집 화면처럼 Terms & Conditions 위 같은 급의 섹션 — 한 줄 = 한 글머리.
+    po_remarks = [ln.strip() for ln in str(terms.get("remarks") or "").splitlines() if ln.strip()]
+    if po_remarks:
+        r += 2
+        section_bar(r, "Remark")
+        for ln in po_remarks:
+            r += 1
+            bullet(r, ln)
+
     # ── Terms & Conditions ─────────────────────────────────────────────
     r += 2
     section_bar(r, "Terms & Conditions")
@@ -2015,8 +2025,6 @@ def make_purchase_order_xlsx(
         term_lines.append(f"Packing: {terms.get('packing')}")
     if terms.get("warranty"):
         term_lines.append(f"Warranty: {terms.get('warranty')}")
-    if terms.get("remarks"):
-        term_lines.append(f"Remarks: {terms.get('remarks')}")
     if not term_lines:
         term_lines.append("As per the terms agreed between K-MARIS and the supplier.")
     for line in term_lines:
