@@ -781,7 +781,8 @@ def _drive_http(exc: "drive_svc.DriveError", what: str) -> HTTPException:
 
 @app.get("/api/admin/rfq/{rfq_id}/drive-target", dependencies=[Depends(require_token)])
 def rfq_drive_target(rfq_id: int, ref: str):
-    """견적 저장 창 — 02 QTN 아래 어디에 저장되는지(드라이브에 쓰지 않는다). ref: qtn:ID · vq:ID."""
+    """드라이브 저장 창 — 어디에 저장되는지(드라이브에 쓰지 않는다).
+    ref: qtn:ID · vq:ID(02 QTN) · vpo:ID(03 PO) · order:ID · rfq:ID(04 INV)."""
     try:
         return project_drive.save_target(rfq_id, ref)
     except drive_svc.DriveError as exc:
@@ -790,11 +791,12 @@ def rfq_drive_target(rfq_id: int, ref: str):
 
 @app.post("/api/admin/rfq/{rfq_id}/drive-save", dependencies=[Depends(require_token)])
 def rfq_drive_save(rfq_id: int, files: list[UploadFile] = File(...),
-                   folders: list[str] = Form(default=[])):
-    """견적 파일을 프로젝트 폴더 02 QTN(/folders…)에 저장 — 사람이 창에서 확인하고 누른 것만."""
+                   folders: list[str] = Form(default=[]), ref: str = Form("")):
+    """문서 파일을 프로젝트 폴더(견적 02 QTN · 발주서 03 PO · PI/CI/PL 04 INV — ref 로 정함)
+    /folders… 에 저장 — 사람이 창에서 확인하고 누른 것만. ref 가 없으면 02 QTN(옛 화면)."""
     items = [(f.filename, f.file, f.size, f.content_type) for f in files]
     try:
-        return project_drive.save_quote_files(rfq_id, folders, items)
+        return project_drive.save_quote_files(rfq_id, folders, items, ref)
     except drive_svc.DriveError as exc:
         raise _drive_http(exc, "드라이브에 저장하지 못했습니다")
 

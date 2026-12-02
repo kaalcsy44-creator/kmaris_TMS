@@ -460,6 +460,12 @@ QTN_KEY = "QTN"
 MAX_DEPTH = 2          # 02 QTN 아래로 상대 이름 / (선택) 하위 폴더 하나까지
 
 
+def sub_key_for(ref: str) -> str:
+    """저장 창의 하위 폴더 — 견적(qtn·vq)=02 QTN, 발주서(vpo)=03 PO, PI·CI·PL(order·rfq)=04 INV."""
+    kind = (ref or "").partition(":")[0]
+    return {"vpo": "PO", "order": "INV", "rfq": "INV"}.get(kind, QTN_KEY)
+
+
 def _loose(name: str) -> str:
     """폴더 이름 견주기 — 대소문자·기호·법인 표기 차이는 같은 회사로 본다."""
     t = re.sub(r"[^0-9a-z가-힣]+", " ", (name or "").lower())
@@ -468,12 +474,19 @@ def _loose(name: str) -> str:
 
 
 def _party_names(s, ref: str, rfq: RFQ) -> list[str]:
-    """02 QTN 아래 폴더 이름 후보 — 받은 견적은 공급사명, 보낸 견적은 고객사명(약칭 먼저)."""
-    from db.models import Vendor
+    """하위 폴더 아래 폴더 이름 후보 — 받은 견적·발주서는 공급사명, 그 밖(보낸 견적·PI·CI·PL)은
+    고객사명(약칭 먼저)."""
+    from db.models import PurchaseOrder, Vendor
     kind, _, raw = (ref or "").partition(":")
-    if kind == "vq":
-        v = _vendor_rfq_of(s, int(raw)) if raw.isdigit() else None
-        ven = s.query(Vendor).filter_by(id=v.vendor_id).first() if v and v.vendor_id else None
+    if kind in ("vq", "vpo"):
+        vid = None
+        if raw.isdigit() and kind == "vq":
+            v = _vendor_rfq_of(s, int(raw))
+            vid = v.vendor_id if v else None
+        elif raw.isdigit():
+            po = s.query(PurchaseOrder).filter_by(id=int(raw)).first()
+            vid = getattr(po, "vendor_id", None) if po else None
+        ven = s.query(Vendor).filter_by(id=vid).first() if vid else None
         return [ven.name.strip()] if ven and (ven.name or "").strip() else []
     cust = s.query(Customer).filter_by(id=rfq.customer_id).first() if rfq.customer_id else None
     return [n for n in dict.fromkeys([customer_label(cust), (cust.name or "").strip() if cust else ""]) if n]
@@ -489,35 +502,45 @@ def save_target(rfq_id: int, ref: str) -> dict:
         if rfq is None:
             raise drive_svc.DriveError(f"RFQ {rfq_id} 가 없습니다.")
         if rfq_id_for(s, ref) != rfq_id:
-            raise drive_svc.DriveError("이 견적은 그 프로젝트의 것이 아닙니다.")
+            raise drive_svc.DriveError("이 문서는 그 프로젝트의 것이 아닙니다.")
         fid, names = getattr(rfq, "drive_folder_id", None), _party_names(s, ref, rfq)
     finally:
         s.close()
     meta = drive_svc.get_folder(fid) if fid else None
     if not meta:
         raise drive_svc.DriveError(NO_FOLDER)
-    sub = drive_svc.find_subfolder(fid, QTN_KEY)
+    key = sub_key_for(ref)
+    sub = drive_svc.find_subfolder(fid, key)
     existing = sorted((f["name"] for f in drive_svc._children(sub["id"], folders_only=True)),
                       key=str.lower) if sub else []
     keys = {_loose(n) for n in names} - {""}
     hit = next((n for n in existing if _loose(n) in keys), None)
-    return {"project": meta.get("name", ""), "sub": sub["name"] if sub else drive_svc.SUBFOLDERS[QTN_KEY][0],
+    return {"project": meta.get("name", ""), "sub": sub["name"] if sub else drive_svc.SUBFOLDERS[key][0],
             "existing": existing, "party": hit or (drive_svc.sanitize_name(names[0]) if names else "")}
 
 
-def save_quote_files(rfq_id: int, folders: list[str], files: list) -> dict:
-    """견적 파일들을 `02 QTN/[폴더]/[폴더]` 에 올린다. 없는 폴더만 만든다.
+def save_quote_files(rfq_id: int, folders: list[str], files: list, ref: str = "") -> dict:
+    """문서 파일들을 `<하위 폴더>/[폴더]/[폴더]` 에 올린다(하위 폴더는 ref 로 정한다 — sub_key_for).
+    없는 폴더만 만든다.
 
     files: [(파일명, 읽기 가능한 파일 객체, 크기, mime)]. 덮어쓰지 않는다 — 같은 이름에
     내용이 바뀌었으면 ' (2)', 같으면 건너뛰고 same 으로 알린다. 부분 실패를 허용한다."""
     names = [n for n in (drive_svc.sanitize_name(f) for f in folders) if n]
     if len(names) > MAX_DEPTH:
         raise drive_svc.DriveError("하위 폴더는 두 단계까지만 만들 수 있습니다.")
-    base = ensure_rfq_folder(rfq_id, subs=(QTN_KEY,))        # 프로젝트 폴더는 새로 만들지 않는다
+    key = sub_key_for(ref)
+    if ref:
+        s = get_session()
+        try:
+            if rfq_id_for(s, ref) != rfq_id:
+                raise drive_svc.DriveError("이 문서는 그 프로젝트의 것이 아닙니다.")
+        finally:
+            s.close()
+    base = ensure_rfq_folder(rfq_id, subs=(key,))            # 프로젝트 폴더는 새로 만들지 않는다
     created = list(base["created"])
-    target = base["sub"][QTN_KEY]
-    sub = drive_svc.find_subfolder(base["folder_id"], QTN_KEY)
-    path = [base["folder_name"], sub["name"] if sub else drive_svc.SUBFOLDERS[QTN_KEY][0]]
+    target = base["sub"][key]
+    sub = drive_svc.find_subfolder(base["folder_id"], key)
+    path = [base["folder_name"], sub["name"] if sub else drive_svc.SUBFOLDERS[key][0]]
     for n in names:
         target, made = drive_svc.ensure_folder_report(target, n)
         path.append(n)

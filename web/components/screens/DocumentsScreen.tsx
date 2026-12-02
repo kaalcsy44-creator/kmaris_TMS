@@ -45,6 +45,8 @@ import CurrencyToggle from "@/components/common/CurrencyToggle";
 import HsCodeField from "@/components/common/HsCodeField";
 import PodTab from "@/components/screens/PodTab";
 import FreightPanel from "@/components/screens/FreightPanel";
+import DriveSaveButton from "@/components/common/DriveSaveButton";
+import { docDriveRequest, driveFileName, promptDriveSave } from "@/lib/driveSave";
 import { useEditGate } from "@/lib/viewMode";
 import {
   amountInputValue,
@@ -1548,6 +1550,7 @@ function ProformaInvoiceTab({
       const outShipping = { ...shipping, shipping_marks: composeShippingMarks(shipping) };
       const outTerms = { ...terms, discount, freight, packing, insurance };
       await saveProformaInvoice(target, { pi_no: piNo, date, currency, vat_rate: vatRate, items: outItems, shipping: outShipping, terms: outTerms });
+      promptDriveSave(docDriveReqFor(target, data, "pi", piNo));
       onChanged();
     } finally {
       setBusy(false);
@@ -1684,6 +1687,8 @@ function ProformaInvoiceTab({
       <div className="form-actions stage-actions doc-actions">
         <div className="doc-actions-left">
           <DocPreviewButton target={target} kind="pi/pdf" filename="Proforma Invoice.pdf" disabled={!data.pi} xlsxKind="pi/xlsx" />
+          <DriveSaveButton rfqId={docDriveRfqId(target, data)} folder="04 INV" disabled={!data.pi}
+                           build={() => docDriveReqFor(target, data, "pi", data.pi?.pi_no || piNo)} />
         </div>
         <div className="doc-actions-center">
           <span className="hint-inline">Total invoice value {dualCurrencyText(totalInvoiceValue, currency)} · {fxRateText()}</span>
@@ -1928,6 +1933,7 @@ function ServiceProformaInvoiceTab({
       await saveProformaInvoice(target, {
         pi_no: piNo, date, currency, vat_rate: 0, items, shipping, terms,
       });
+      promptDriveSave(docDriveReqFor(target, data, "pi", piNo));
       onChanged();
     } finally {
       setBusy(false);
@@ -2039,6 +2045,8 @@ function ServiceProformaInvoiceTab({
       <div className="form-actions stage-actions doc-actions">
         <div className="doc-actions-left">
           <DocPreviewButton target={target} kind="pi/pdf" filename="Proforma Invoice.pdf" disabled={!data.pi} xlsxKind="pi/xlsx" />
+          <DriveSaveButton rfqId={docDriveRfqId(target, data)} folder="04 INV" disabled={!data.pi}
+                           build={() => docDriveReqFor(target, data, "pi", data.pi?.pi_no || piNo)} />
         </div>
         <div className="doc-actions-center">
           <span className="hint-inline">Total invoice value {dualCurrencyText(total, currency)} · {fxRateText()}</span>
@@ -2192,6 +2200,8 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
       const outTerms = { ...terms, discount, freight, packing, insurance };
       await saveCommercialInvoice(data.order.id, { ci_no: ciNo, date, currency, vat_rate: vatRate, items: outItems, shipping: outShipping, terms: outTerms },
         { ciId: pkg.ciId, isNew: pkg.isNew });
+      // 새 포장 CI 는 저장 전엔 id 가 없어 어느 CI 인지 가리킬 수 없다 — 그때는 단추로 저장한다.
+      if (!pkg.isNew) promptDriveSave(docDriveReqFor({ orderId: data.order.id, ciId: pkg.ciId }, data, "ci", ciNo));
       onChanged();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Save failed");
@@ -2335,6 +2345,8 @@ function CommercialInvoiceTab({ data, pkg, onChanged }: { data: DocumentDetail; 
       <div className="form-actions stage-actions doc-actions">
         <div className="doc-actions-left">
           <DocPreviewButton target={{ orderId: data.order.id, ciId: pkg.ciId }} kind="ci/pdf" filename="Commercial Invoice.pdf" disabled={!data.ci} xlsxKind="ci/xlsx" />
+          <DriveSaveButton rfqId={data.order.rfq_id ?? 0} folder="04 INV" disabled={!data.ci || pkg.isNew}
+                           build={() => docDriveReqFor({ orderId: data.order.id, ciId: pkg.ciId }, data, "ci", data.ci?.ci_no || ciNo)} />
         </div>
         <div className="doc-actions-center">
           <span className="hint-inline">Total invoice value {dualCurrencyText(totalInvoiceValue, currency)} · {fxRateText()}</span>
@@ -2525,6 +2537,7 @@ function PackingListTab({ data, pkg, onChanged }: { data: DocumentDetail; pkg: P
       }
       await savePackingList(data.order.id, { pl_no: plNo, date, items, packing_info: packingInfo, shipping: outShipping }, pkg.ciId);
       await saveSharedPackingTotals();
+      promptDriveSave(docDriveReqFor({ orderId: data.order.id, ciId: pkg.ciId }, data, "pl", plNo));
       onChanged();
     } finally {
       setBusy(false);
@@ -2619,6 +2632,8 @@ function PackingListTab({ data, pkg, onChanged }: { data: DocumentDetail; pkg: P
       <div className="form-actions stage-actions doc-actions">
         <div className="doc-actions-left">
           <DocPreviewButton target={{ orderId: data.order.id, ciId: pkg.ciId }} kind="pl/pdf" filename="Packing List.pdf" disabled={!data.pl} xlsxKind="pl/xlsx" />
+          <DriveSaveButton rfqId={data.order.rfq_id ?? 0} folder="04 INV" disabled={!data.pl}
+                           build={() => docDriveReqFor({ orderId: data.order.id, ciId: pkg.ciId }, data, "pl", data.pl?.pl_no || plNo)} />
         </div>
         <div className="doc-actions-center" />
         <div className="doc-actions-right">
@@ -4283,6 +4298,24 @@ function driveDocOf(kind: string): DriveDoc | null {
 function driveRefOf(t: DocTarget): string {
   return "orderId" in t ? `order:${t.orderId}` : `rfq:${t.rfqId}`;
 }
+
+// PI·CI·PL 저장본을 드라이브 04 INV 에 남기는 창 — 저장 직후 묻는 창과 📁 Save to Drive 단추가 함께 쓴다.
+const DOC_DRIVE_LABEL = { pi: "Proforma Invoice", ci: "Commercial Invoice", pl: "Packing List" } as const;
+function docDriveReqFor(target: DocTarget, data: DocumentDetail, kind: keyof typeof DOC_DRIVE_LABEL, no: string, note = "") {
+  const label = DOC_DRIVE_LABEL[kind];
+  return docDriveRequest({
+    rfqId: "rfqId" in target ? target.rfqId : data.order.rfq_id ?? 0,
+    ref: driveRefOf(target),
+    label: no || label,
+    note,
+    files: [
+      { name: driveFileName(no, label, "pdf"), url: documentDownloadUrl(target, `${kind}/pdf`) },
+      { name: driveFileName(no, label, "xlsx"), url: documentDownloadUrl(target, `${kind}/xlsx`) },
+    ],
+  });
+}
+const docDriveRfqId = (target: DocTarget, data: DocumentDetail) =>
+  "rfqId" in target ? target.rfqId : data.order.rfq_id ?? 0;
 
 // 문서 미리보기 — 다운로드와 동일한 PDF 를 받아 모달 iframe 으로 인라인 표시한다.
 // PDF 는 저장된 문서 기준으로 생성되므로 저장 전에는 비활성(Download 와 동일 규약).

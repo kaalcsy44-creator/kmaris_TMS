@@ -447,13 +447,15 @@ export type DriveSaveResult = {
   skipped: { name: string; reason: string }[];
   failed: { name: string; reason: string }[];
 };
-/** 견적 파일을 프로젝트 폴더 02 QTN(/folders…)에 저장 — 사람이 창에서 누른 것만. */
+/** 문서 파일을 프로젝트 폴더에 저장 — 사람이 창에서 누른 것만. 하위 폴더는 ref 로 서버가 정한다
+ *  (qtn·vq=02 QTN, vpo=03 PO, order·rfq=04 INV). */
 export function saveToDrive(
-  rfqId: number, folders: string[], files: { blob: Blob; name: string }[]
+  rfqId: number, folders: string[], files: { blob: Blob; name: string }[], ref = ""
 ): Promise<DriveSaveResult> {
   const fd = new FormData();
   for (const f of files) fd.append("files", f.blob, f.name);
   for (const n of folders) fd.append("folders", n);
+  if (ref) fd.append("ref", ref);
   return postForm<DriveSaveResult>(`/api/admin/rfq/${rfqId}/drive-save`, fd);
 }
 /** "폴더 만들기" 확인 창 — 만들어질 폴더 이름·위치·하위 폴더(드라이브에 쓰지 않는다). */

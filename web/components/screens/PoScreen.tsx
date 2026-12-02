@@ -42,6 +42,8 @@ import CurrencyToggle from "@/components/common/CurrencyToggle";
 import TermsEditor from "@/components/common/TermsEditor";
 import ComboBox from "@/components/common/ComboBox";
 import DocSendPanel from "@/components/common/DocSendPanel";
+import DriveSaveButton from "@/components/common/DriveSaveButton";
+import { docDriveRequest, driveFileName, promptDriveSave } from "@/lib/driveSave";
 import DetailTabBar, { DetailTab } from "@/components/common/DetailTabBar";
 import { sortByDocNo } from "@/lib/sort";
 import { TERM_PRESETS } from "@/lib/terms";
@@ -1386,6 +1388,7 @@ function VendorPoDetailModal({
         items: cleanItems(items),
         terms,
       });
+      promptDriveSave(vendorPoDriveReq(newNo || d?.po_no || ""));
       onChanged();
       onClose();
     } catch (e) {
@@ -1394,6 +1397,18 @@ function VendorPoDetailModal({
       setBusy(false);
     }
   }
+
+  // 발주서 저장본(PDF·Excel)을 드라이브 03 PO / 공급사명 에 남기는 창.
+  const poRfqId = options.orders.find((o) => o.id === d?.order_id)?.rfq_id ?? 0;
+  const vendorPoDriveReq = (no: string) => docDriveRequest({
+    rfqId: poRfqId,
+    ref: `vpo:${id}`,
+    label: no || "this purchase order",
+    files: [
+      { name: driveFileName(no, "PurchaseOrder", "pdf"), url: vendorPoPdfUrl(id) },
+      { name: driveFileName(no, "PurchaseOrder", "xlsx"), url: vendorPoXlsxUrl(id) },
+    ],
+  });
 
   async function remove() {
     if (!window.confirm("Delete this purchase order?")) return;
@@ -1490,6 +1505,7 @@ function VendorPoDetailModal({
                 poId={id}
                 filename={`${d.po_no || "PurchaseOrder"}.pdf`}
               />
+              <DriveSaveButton rfqId={poRfqId} folder="03 PO" build={() => vendorPoDriveReq(d.po_no || "")} />
             </div>
             <div className="doc-actions-center">
               <StageTotal

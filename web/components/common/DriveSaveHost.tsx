@@ -1,11 +1,12 @@
 "use client";
 
-// 견적을 저장하면 뜨는 "드라이브 02 QTN 에 저장할까요?" 창.
-// 위치는 02 QTN / 상대 이름(고객사·공급사) / (선택) 하위 폴더 하나 더. 사람이 Save 를 눌러야
+// 문서를 저장하면 뜨는 "드라이브에 저장할까요?" 창(견적·발주서·PI·CI·PL 공통).
+// 위치는 하위 폴더(02 QTN·03 PO·04 INV — ref 로 서버가 정함) / 상대 이름(고객사·공급사) / (선택) 하위 폴더 하나 더. 사람이 Save 를 눌러야
 // 올리고, 폴더도 그때 필요한 것만 만든다. 덮어쓰지 않는다 — 내용이 바뀌면 " (2)", 같으면 건너뛴다.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import ComboBox from "./ComboBox";
 import {
   DRIVE_MAX_UPLOAD,
   fetchDriveTarget,
@@ -97,7 +98,7 @@ function SaveDialog({ req, onClose }: { req: DriveSaveRequest; onClose: () => vo
       }
       for (const f of attach) files.push({ blob: f, name: f.name || "file" });
       setBusy("Saving…");
-      const r = await saveToDrive(req.rfqId, folders, files);
+      const r = await saveToDrive(req.rfqId, folders, files, req.ref);
       setDone(r);
       if (mute) muteDriveSave(req);
       if (!r.failed.length) req.onSaved?.();
@@ -165,14 +166,11 @@ function SaveDialog({ req, onClose }: { req: DriveSaveRequest; onClose: () => vo
             <div className="dfc-field">
               <label className="dfc-sub">
                 <input type="checkbox" checked={useParty} disabled={!!busy} onChange={(e) => setUseParty(e.target.checked)} />
-                Folder in {target.sub} ({req.ref.startsWith("vq:") ? "vendor" : "customer"} name)
+                Folder in {target.sub} ({/^(vq|vpo):/.test(req.ref) ? "vendor" : "customer"} name)
               </label>
               {useParty ? (
                 <>
-                  <input value={party} list="dfc-existing" disabled={!!busy} onChange={(e) => setParty(e.target.value)} />
-                  <datalist id="dfc-existing">
-                    {target.existing.map((n) => <option key={n} value={n} />)}
-                  </datalist>
+                  <ComboBox value={party} options={target.existing} disabled={!!busy} onChange={setParty} />
                   <span className="hint-inline">
                     {target.existing.some((n) => n.toLowerCase() === party.trim().toLowerCase())
                       ? "Existing folder — files are added to it."
