@@ -16003,7 +16003,7 @@ table.mini.wide.umail-table td.umail-c-when {
 table.mini.wide.umail-table th.umail-c-party,
 table.mini.wide.umail-table td.umail-c-party { width: 224px; }
 table.mini.wide.umail-table th.umail-c-assign,
-table.mini.wide.umail-table td.umail-c-assign { width: 340px; }
+table.mini.wide.umail-table td.umail-c-assign { width: 510px; } /* 340→510(1.5배); Conversation 칸이 남는 폭이라 그만큼 줄어든다 */
 .umail-c-assign select { width: 100%; max-width: 100%; }
 .umail-c-assign { white-space: nowrap; }
 /* 함 고르기 — Unmatched / Not deal-related / Unregistered. 세 버튼을 붙여 한 덩이로
