@@ -3095,6 +3095,12 @@ export function fetchTermValues(): Promise<Record<string, string[]>> {
   return get(`/api/admin/term-values`);
 }
 
+/** 지금까지 문서(QTN·PO·ORD·VQ)에 적힌 Remark 줄 — 최근 순. */
+export type RemarkHistoryRow = { text: string; n: number; kinds: string[]; last: string; doc: string };
+export function fetchRemarkHistory(): Promise<RemarkHistoryRow[]> {
+  return get(`/api/admin/remark-history`);
+}
+
 /** 저장 때 서버가 붙인 라인 ID 결과 — 몇 줄을 딜의 줄에 이었고, 몇 줄은 못 이었나. */
 export type StampResult = { stamped?: number; unmatched?: number };
 

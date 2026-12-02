@@ -127,6 +127,46 @@ def term_values():
     return {k: [shown[k][x] for x, _ in counts[k].most_common(40)] for k in _TERM_VALUE_KEYS}
 
 
+@app.get("/api/admin/remark-history", dependencies=[Depends(require_token)])
+@cached_aggregate()
+def remark_history():
+    """Remark 칸의 '이전 문서에서 불러오기' 목록 — 지금까지 문서에 적힌 Remark 를 줄 단위로.
+
+    고객 견적·발주서·오더·받은 견적의 terms.remarks 를 줄로 나눠 같은 문장(공백·대소문자만
+    다른 것 포함)은 하나로 묶는다. 최근에 쓴 순 — 어느 문서에서 몇 번 썼는지도 함께 준다.
+    """
+    from db.models import PurchaseOrder
+
+    sources = (
+        ("QTN", Quotation, Quotation.qtn_no),
+        ("PO", PurchaseOrder, PurchaseOrder.po_no),
+        ("ORD", Order, Order.po_no),
+        ("VQ", VendorQuote, VendorQuote.vendor_quote_no),
+    )
+    acc: dict[str, dict] = {}
+    s = get_session()
+    try:
+        for kind, model, no_col in sources:
+            for t, no, at in s.query(model.terms, no_col, model.created_at).all():
+                if not isinstance(t, dict):
+                    continue
+                day = at.strftime("%Y-%m-%d") if at else ""
+                for line in str(t.get("remarks") or "").splitlines():
+                    text = " ".join(line.split())
+                    if not text or len(text) > 500:
+                        continue
+                    key = text.casefold()
+                    row = acc.setdefault(key, {"text": text, "n": 0, "kinds": [], "last": "", "doc": ""})
+                    row["n"] += 1
+                    if kind not in row["kinds"]:
+                        row["kinds"].append(kind)
+                    if day >= row["last"]:
+                        row["last"], row["doc"] = day, (no or "")
+    finally:
+        s.close()
+    return sorted(acc.values(), key=lambda r: (r["last"], r["n"]), reverse=True)[:400]
+
+
 class ClauseSuggestIn(BaseModel):
     text: str = ""
     kind: str = "remark"   # remark | terms — 견적서의 어느 섹션에 실을 문장인가

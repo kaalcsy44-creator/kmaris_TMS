@@ -14,6 +14,7 @@ import { fetchTermValues } from "@/lib/api";
 import { useCachedData } from "@/lib/useCachedData";
 import ComboBox, { type ComboSection } from "./ComboBox";
 import TermRowsEditor from "./TermRowsEditor";
+import RemarkHistoryPicker from "./RemarkHistoryPicker";
 
 /** 목록에서 같은 값(공백·대소문자만 다른 것 포함)을 한 번만 — 앞에 나온 묶음이 이긴다. */
 const normTerm = (v: string) => v.split(/\s+/).join(" ").trim().toLowerCase();
@@ -96,6 +97,12 @@ export default function TermsEditor({
             rows={remarkRows(terms)}
             onChange={(rows) => onChange(withRemarkRows(terms, rows))}
           />
+          <RemarkHistoryPicker
+            current={remarkRows(terms).map((r) => r.text ?? "")}
+            onAdd={(lines) =>
+              onChange(withRemarkRows(terms, [...remarkRows(terms), ...lines.map((text) => ({ text, on: true }))]))
+            }
+          />
         </section>
 
         <section className="terms-sec">
@@ -122,26 +129,38 @@ export default function TermsEditor({
     );
   }
 
+  // Remarks 는 거래조건 칸 밑에 붙어 있지 않고 같은 급의 섹션으로 그 위에 선다.
+  const remarkText = terms.remarks ?? "";
+  const remarkList = remarkText.split("\n").map((l) => l.trim()).filter(Boolean);
   return (
-    <div className="stage-card" style={{ marginTop: 12 }}>
-      <div className="sub-h">Terms &amp; Conditions</div>
-      <div className="form-grid">
-        {field("incoterms", "Incoterms *")}
-        {field("delivery_place", "Place *")}
-        {field("payment_terms", "Payment Terms *")}
-        {field("packing", "Packing (optional)")}
-        {field("warranty", "Warranty *")}
-      </div>
-
-      <div className="form-field" style={{ marginTop: 8 }}>
-        <label>Remarks</label>
+    <>
+      <div className="stage-card" style={{ marginTop: 12 }}>
+        <div className="sub-h rmk-sec-h">
+          <span>Remarks</span>
+          <RemarkHistoryPicker
+            current={remarkList}
+            onAdd={(lines) => onChange({ ...terms, remarks: [...remarkList, ...lines].join("\n") })}
+          />
+        </div>
         <textarea
           rows={3}
-          style={{ minHeight: 72 }}
-          value={terms.remarks ?? ""}
+          style={{ minHeight: 72, width: "100%" }}
+          aria-label="Remarks"
+          value={remarkText}
           onChange={(e) => onChange({ ...terms, remarks: e.target.value })}
         />
       </div>
-    </div>
+
+      <div className="stage-card" style={{ marginTop: 12 }}>
+        <div className="sub-h">Terms &amp; Conditions</div>
+        <div className="form-grid">
+          {field("incoterms", "Incoterms *")}
+          {field("delivery_place", "Place *")}
+          {field("payment_terms", "Payment Terms *")}
+          {field("packing", "Packing (optional)")}
+          {field("warranty", "Warranty *")}
+        </div>
+      </div>
+    </>
   );
 }
