@@ -6,12 +6,15 @@ import { fetchRemarkHistory, type RemarkHistoryRow } from "@/lib/api";
 const KIND_LABEL: Record<string, string> = { QTN: "Quotation", PO: "P/O", ORD: "Customer P/O", VQ: "Vendor quote" };
 const norm = (v: string) => v.split(/\s+/).join(" ").trim().toLowerCase();
 
-/* "이전 문서에서 Remark 불러오기" — 지금까지 견적·발주서 등에 적힌 Remark 줄을 골라 더한다.
+/* "이전 문서에서 Remark 불러오기" — 이 프로젝트의 견적·발주서 등에 적힌 Remark 줄을 골라 더한다.
    열 때마다 새로 받는다(서버 집계 캐시는 문서 저장 시 무효화). 이미 적힌 줄은 "Added". */
 export default function RemarkHistoryPicker({
+  rfqId,
   current,
   onAdd,
 }: {
+  /** 이 프로젝트(딜) 문서에서만 모은다. */
+  rfqId: number;
   /** 지금 칸에 적힌 줄 — 같은 문장은 다시 넣지 않는다. */
   current: string[];
   onAdd: (lines: string[]) => void;
@@ -27,13 +30,13 @@ export default function RemarkHistoryPicker({
     if (!open) return;
     let alive = true;
     setErr(null);
-    fetchRemarkHistory()
+    fetchRemarkHistory(rfqId)
       .then((r) => alive && setRows(r))
       .catch((e) => alive && setErr(e instanceof Error ? e.message : "Load failed"));
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, [open, rfqId]);
 
   const have = useMemo(() => new Set(current.map(norm)), [current]);
   const kinds = useMemo(() => [...new Set((rows ?? []).flatMap((r) => r.kinds))], [rows]);
@@ -61,7 +64,7 @@ export default function RemarkHistoryPicker({
 
   if (!open) {
     return (
-      <button type="button" className="btn sm" title="Pick remark lines used on earlier quotations / P/Os" onClick={() => setOpen(true)}>
+      <button type="button" className="btn sm" title="Pick remark lines used on this project's quotations / P/Os" onClick={() => setOpen(true)}>
         Load previous remarks
       </button>
     );
@@ -70,7 +73,7 @@ export default function RemarkHistoryPicker({
   return (
     <div className="rmk-pick">
       <div className="rmk-pick-head">
-        <b>Remarks used before</b>
+        <b>Remarks used in this project</b>
         <input
           className="rmk-pick-q"
           value={q}
@@ -105,7 +108,7 @@ export default function RemarkHistoryPicker({
       </div>
       {err ? <span className="action-err">{err}</span> : null}
       {!rows && !err ? <div className="muted rmk-pick-empty">Loading…</div> : null}
-      {rows && !shown.length ? <div className="muted rmk-pick-empty">No remarks found.</div> : null}
+      {rows && !shown.length ? <div className="muted rmk-pick-empty">No remarks in this project yet.</div> : null}
       {shown.length ? (
         <ul className="rmk-pick-list">
           {shown.map((r) => {

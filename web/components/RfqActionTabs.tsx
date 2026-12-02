@@ -2610,7 +2610,7 @@ function VendorQuoteDetailModal({
             }
           />
           </div>
-          <TermsEditor terms={terms} onChange={setTerms} />
+          <TermsEditor terms={terms} onChange={setTerms} rfqId={d?.rfq_id ?? null} />
           <div className="form-field" style={{ marginTop: 8 }}>
             <label>Notes</label>
             <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -3369,7 +3369,7 @@ function CustomerQuoteDetailModal({
             rate={effRate}
           />
           </div>
-          <TermsEditor terms={terms} onChange={setTerms} clauses suggest={vendorTermSuggest(vendorQuotes)} clauseContext={{ validUntil, quoteDate: sentAt }} />
+          <TermsEditor terms={terms} onChange={setTerms} rfqId={d?.rfq_id ?? null} clauses suggest={vendorTermSuggest(vendorQuotes)} clauseContext={{ validUntil, quoteDate: sentAt }} />
           </fieldset>
           <div className="form-actions stage-actions quote-editor-actions">
             <button className="btn" onClick={openPreview} disabled={busy || dlBusy}>
@@ -4564,7 +4564,7 @@ function VendorQuoteAction({
             }
           />
 
-          <TermsEditor terms={terms} onChange={setTerms} />
+          <TermsEditor terms={terms} onChange={setTerms} rfqId={rfqId} />
 
           <div className="form-field" style={{ marginTop: 8 }}>
             <label>Notes</label>
@@ -6235,7 +6235,7 @@ function CustomerQuoteAction({
         rate={effRate}
       />
 
-      <TermsEditor terms={terms} onChange={setTerms} clauses suggest={vendorTermSuggest(vendorQuotes)} clauseContext={{ validUntil, quoteDate: sentAt }} />
+      <TermsEditor terms={terms} onChange={setTerms} rfqId={rfqId} clauses suggest={vendorTermSuggest(vendorQuotes)} clauseContext={{ validUntil, quoteDate: sentAt }} />
 
       <div className="form-actions stage-actions">
         <StageTotal label="Final" value={finalTotal} currency={currency} rate={effRate} />

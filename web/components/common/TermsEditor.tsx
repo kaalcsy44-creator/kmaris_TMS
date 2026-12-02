@@ -32,6 +32,7 @@ export default function TermsEditor({
   omit,
   suggest,
   clauseContext,
+  rfqId,
 }: {
   terms: QuotationTerms;
   onChange: (terms: QuotationTerms) => void;
@@ -41,6 +42,8 @@ export default function TermsEditor({
   suggest?: Partial<Record<keyof QuotationTerms, string[]>>;
   /** 문장에 끼울 문서 값(Valid until·견적일) — 유효기간 문장이 입력한 날짜를 따른다. */
   clauseContext?: ClauseContext;
+  /** 이 프로젝트(딜) — Remark 불러오기 범위. 없으면 불러오기 단추를 숨긴다. */
+  rfqId?: number | null;
 }) {
   // 지금까지 문서에 적힌 값 — 코드에 박힌 기본값만으로는 벤더가 보낸 "Shanghai, China" 가
   // 목록에 없었다. 한 번 쓴 값은 다음부터 선택지에 선다(서버 집계, 저장하면 새로 받는다).
@@ -97,12 +100,15 @@ export default function TermsEditor({
             rows={remarkRows(terms)}
             onChange={(rows) => onChange(withRemarkRows(terms, rows))}
           />
-          <RemarkHistoryPicker
-            current={remarkRows(terms).map((r) => r.text ?? "")}
-            onAdd={(lines) =>
-              onChange(withRemarkRows(terms, [...remarkRows(terms), ...lines.map((text) => ({ text, on: true }))]))
-            }
-          />
+          {rfqId ? (
+            <RemarkHistoryPicker
+              rfqId={rfqId}
+              current={remarkRows(terms).map((r) => r.text ?? "")}
+              onAdd={(lines) =>
+                onChange(withRemarkRows(terms, [...remarkRows(terms), ...lines.map((text) => ({ text, on: true }))]))
+              }
+            />
+          ) : null}
         </section>
 
         <section className="terms-sec">
@@ -137,10 +143,11 @@ export default function TermsEditor({
       <div className="stage-card" style={{ marginTop: 12 }}>
         <div className="sub-h rmk-sec-h">
           <span>Remarks</span>
-          <RemarkHistoryPicker
+          {rfqId ? <RemarkHistoryPicker
+            rfqId={rfqId}
             current={remarkList}
             onAdd={(lines) => onChange({ ...terms, remarks: [...remarkList, ...lines].join("\n") })}
-          />
+          /> : null}
         </div>
         <textarea
           rows={3}

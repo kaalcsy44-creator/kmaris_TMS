@@ -129,25 +129,39 @@ def term_values():
 
 @app.get("/api/admin/remark-history", dependencies=[Depends(require_token)])
 @cached_aggregate()
-def remark_history():
-    """Remark 칸의 '이전 문서에서 불러오기' 목록 — 지금까지 문서에 적힌 Remark 를 줄 단위로.
+def remark_history(rfq_id: int = 0):
+    """Remark 칸의 '이전 문서에서 불러오기' 목록 — 이 프로젝트(딜) 문서에 적힌 Remark 를 줄 단위로.
 
-    고객 견적·발주서·오더·받은 견적의 terms.remarks 를 줄로 나눠 같은 문장(공백·대소문자만
-    다른 것 포함)은 하나로 묶는다. 최근에 쓴 순 — 어느 문서에서 몇 번 썼는지도 함께 준다.
+    전체 문서에서 모으면 너무 많아서 딜 하나로 좁힌다: 그 딜의 고객 견적·고객 P/O(오더)·
+    발주서·받은 견적. 같은 문장(공백·대소문자만 다른 것 포함)은 하나로 묶고 최근에 쓴 순.
     """
-    from db.models import PurchaseOrder
+    from db.models import PurchaseOrder, VendorRFQ
 
-    sources = (
-        ("QTN", Quotation, Quotation.qtn_no),
-        ("PO", PurchaseOrder, PurchaseOrder.po_no),
-        ("ORD", Order, Order.po_no),
-        ("VQ", VendorQuote, VendorQuote.vendor_quote_no),
-    )
+    if not rfq_id:
+        return []
     acc: dict[str, dict] = {}
     s = get_session()
     try:
-        for kind, model, no_col in sources:
-            for t, no, at in s.query(model.terms, no_col, model.created_at).all():
+        qtn_ids = [i for (i,) in s.query(Quotation.id).filter(Quotation.rfq_id == rfq_id).all()]
+        ord_q = s.query(Order.id).filter(Order.rfq_id == rfq_id)
+        if qtn_ids:
+            ord_q = s.query(Order.id).filter((Order.rfq_id == rfq_id) | Order.quotation_id.in_(qtn_ids))
+        ord_ids = [i for (i,) in ord_q.all()]
+        sources = [
+            ("QTN", s.query(Quotation.terms, Quotation.qtn_no, Quotation.created_at)
+                     .filter(Quotation.rfq_id == rfq_id)),
+            ("VQ", s.query(VendorQuote.terms, VendorQuote.vendor_quote_no, VendorQuote.created_at)
+                    .join(VendorRFQ, VendorRFQ.id == VendorQuote.vendor_rfq_id)
+                    .filter(VendorRFQ.rfq_id == rfq_id)),
+        ]
+        if ord_ids:
+            sources += [
+                ("ORD", s.query(Order.terms, Order.po_no, Order.created_at).filter(Order.id.in_(ord_ids))),
+                ("PO", s.query(PurchaseOrder.terms, PurchaseOrder.po_no, PurchaseOrder.created_at)
+                        .filter(PurchaseOrder.order_id.in_(ord_ids))),
+            ]
+        for kind, q in sources:
+            for t, no, at in q.all():
                 if not isinstance(t, dict):
                     continue
                 day = at.strftime("%Y-%m-%d") if at else ""
@@ -155,8 +169,7 @@ def remark_history():
                     text = " ".join(line.split())
                     if not text or len(text) > 500:
                         continue
-                    key = text.casefold()
-                    row = acc.setdefault(key, {"text": text, "n": 0, "kinds": [], "last": "", "doc": ""})
+                    row = acc.setdefault(text.casefold(), {"text": text, "n": 0, "kinds": [], "last": "", "doc": ""})
                     row["n"] += 1
                     if kind not in row["kinds"]:
                         row["kinds"].append(kind)
@@ -164,7 +177,7 @@ def remark_history():
                         row["last"], row["doc"] = day, (no or "")
     finally:
         s.close()
-    return sorted(acc.values(), key=lambda r: (r["last"], r["n"]), reverse=True)[:400]
+    return sorted(acc.values(), key=lambda r: (r["last"], r["n"]), reverse=True)
 
 
 class ClauseSuggestIn(BaseModel):

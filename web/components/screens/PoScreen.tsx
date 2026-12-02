@@ -757,7 +757,7 @@ function OrderDetailModal({
             onDiscountChange={setDiscountPct}
             currency={currency}
           />
-          <TermsEditor terms={terms} onChange={setTerms} />
+          <TermsEditor terms={terms} onChange={setTerms} rfqId={order?.rfq_id || options.rfqs.find((r) => r.rfq_no === detail?.rfq_no)?.id || null} />
           </fieldset>
           <div className="form-actions stage-actions">
             <StageTotal
@@ -1495,7 +1495,7 @@ function VendorPoDetailModal({
             }
           />
           {/* Payment Terms·Place 는 위 1·2번 칸에서 이미 물었으므로 여기선 뺀다. */}
-          <TermsEditor terms={terms} onChange={setTerms} omit={["payment_terms", "delivery_place"]} />
+          <TermsEditor terms={terms} onChange={setTerms} rfqId={poRfqId || null} omit={["payment_terms", "delivery_place"]} />
           </fieldset>
           {/* 하단 고정바 — 좌(Preview) / 중앙(총액) / 우(Delete·Cancel·Save) 3구역.
               7단계 문서 편집기(.doc-actions)와 동일한 규약. */}
@@ -1946,7 +1946,7 @@ function CustomerPoNewForm({
         currency={currency}
       />
 
-      <TermsEditor terms={terms} onChange={setTerms} />
+      <TermsEditor terms={terms} onChange={setTerms} rfqId={linkedRfqId} />
 
       <div className="form-actions stage-actions">
         <StageTotal
@@ -2190,7 +2190,7 @@ function VendorPoCreate({
       />
 
       {/* Payment Terms·Place 는 위 1·2번 칸에서 이미 물었으므로 여기선 뺀다. */}
-      <TermsEditor terms={terms} onChange={setTerms} omit={["payment_terms", "delivery_place"]} />
+      <TermsEditor terms={terms} onChange={setTerms} rfqId={order?.rfq_id ?? null} omit={["payment_terms", "delivery_place"]} />
 
       <div className="form-actions stage-actions">
         <StageTotal
