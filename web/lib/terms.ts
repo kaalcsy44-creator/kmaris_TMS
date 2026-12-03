@@ -13,6 +13,8 @@ export const PAYMENT_TERMS_PRESETS: readonly string[] = [
   "T/T 90 days after delivery",
   "T/T 30 days after B/L date",
   "Net 30 days from invoice date",
+  // 국내 공급사 관행 — 이번 달 납품·청구분을 다음 달 말일에 지급.
+  "익월말 지급 (End of the following month)",
   "L/C at sight",
   "L/C at sight, irrevocable",
   "L/C 30 days after B/L date",

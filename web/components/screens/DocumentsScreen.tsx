@@ -3377,7 +3377,7 @@ const INCOTERMS_OPTIONS = [
 const PAYMENT_OPTIONS = [
   "T/T in advance", "T/T 15 days", "T/T 30 days", "T/T 45 days", "T/T 60 days", "T/T 90 days",
   "50% in advance / 50% before shipment", "L/C at sight", "L/C 30 days", "L/C 60 days",
-  "Net 30", "Net 60", "COD",
+  "Net 30", "Net 60", "익월말 지급 (End of the following month)", "COD",
 ];
 // 포장 방법(문서의 Shipping Information · Packing 칸). 합계의 Packing(포장비)과 다르다.
 const PACKING_OPTIONS = [
