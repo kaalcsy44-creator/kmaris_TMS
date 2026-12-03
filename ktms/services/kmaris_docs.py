@@ -3073,6 +3073,20 @@ def _make_purchase_order_pdf(data: Dict[str, Any], company: Dict[str, Any]) -> b
         _p("", s["tiny"]), _p("", s["tiny"]), _p("", s["tiny"]),
         _p(f"<b>{_qnum(total, dec)}</b>", s["tiny"]), _p("", s["tiny"]), _p("", s["tiny"]),
     ])
+    # 협의된 총액 할인(편집 화면 Summary 의 Discount — terms.discount_pct) — Total 밑에
+    # 할인액과 최종금액을 붙인다. 견적서와 같은 계산(quotation_discount).
+    po_disc_pct = _num(terms.get("discount_pct", 0))
+    final_total = total
+    if po_disc_pct:
+        disc, final_total = quotation_discount(total, po_disc_pct)
+        for label, amt in ((f"Discount ({round(po_disc_pct, 2):g}%)", f"-{_qnum(disc, dec)}"),
+                           ("Final Total", _qnum(final_total, dec))):
+            rows.append([
+                _p("", s["tiny"]), _p("", s["tiny"]), _p(f"<b>{label}</b>", s["tiny"]),
+                _p("", s["tiny"]), _p("", s["tiny"]), _p("", s["tiny"]),
+                _p(f"<b>{amt}</b>", s["tiny"]), _p("", s["tiny"]), _p("", s["tiny"]),
+            ])
+        total_rows.append(len(rows) - 1)
     items_table = Table(rows, colWidths=[w * mm for w in widths], repeatRows=1)
     tcmds = [
         ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -3095,7 +3109,7 @@ def _make_purchase_order_pdf(data: Dict[str, Any], company: Dict[str, Any]) -> b
             tcmds.append(("BACKGROUND", (0, r), (-1, r), colors.HexColor("#FAFBFC")))
     items_table.setStyle(TableStyle(tcmds))
     story += [items_table, Spacer(1, 2 * mm)]
-    story.append(_p(f"<b>Total: {_money(total, currency, dec)}</b>", s["right"]))
+    story.append(_p(f"<b>Total: {_money(final_total, currency, dec)}</b>", s["right"]))
     story.append(Spacer(1, 5 * mm))
 
     # ── Remark ────────────────────────────────────────────────────────

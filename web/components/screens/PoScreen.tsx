@@ -1371,7 +1371,9 @@ function VendorPoDetailModal({
     if (v) setVendorId(v.id);
     // 발주서 머리의 Quotation No. — 이 발주의 근거가 된 견적번호를 그대로 물려받는다.
     // 보증도 그 견적에 적힌 그대로 — 견적에 없으면 빈칸.
-    setTerms((t) => ({ ...t, vendor_quote_no: vq.vendor_quote_no || t.vendor_quote_no, warranty: (vq.terms?.warranty || "").trim() }));
+    setTerms((t) => ({ ...t, vendor_quote_no: vq.vendor_quote_no || t.vendor_quote_no, warranty: (vq.terms?.warranty || "").trim(),
+      // 3단계에서 협의해 적어 둔 총액 할인도 그대로 — 단가는 할인 전, Summary 에서 깎는다.
+      discount_pct: Number(vq.terms?.discount_pct || 0) }));
     // 단가를 불러오면 그 단가의 통화도 함께 — 안 그러면 KRW 단가가 USD 로 찍힌다.
     if (vq.currency) setCurrency(vq.currency);
     setErr(null);
@@ -1504,6 +1506,13 @@ function VendorPoDetailModal({
               ) : null
             }
           />
+          {/* 협의된 총액 할인 — 단가는 그대로, Subtotal − Discount = Final(PDF·Excel 도 같은 줄). */}
+          <DiscountSummary
+            subtotal={orderSubtotal(items)}
+            discountPct={Number(terms.discount_pct || 0)}
+            onDiscountChange={(v) => setTerms((t) => ({ ...t, discount_pct: v }))}
+            currency={currency}
+          />
           {/* Payment Terms·Place 는 위 1·2번 칸에서 이미 물었으므로 여기선 뺀다. */}
           <TermsEditor terms={terms} onChange={setTerms} rfqId={poRfqId || null} omit={["payment_terms", "delivery_place"]} />
           </fieldset>
@@ -1530,8 +1539,8 @@ function VendorPoDetailModal({
             </div>
             <div className="doc-actions-center">
               <StageTotal
-                label="Total"
-                value={includedRows(items).reduce((s, it) => s + Number(it.amount || 0), 0)}
+                label={terms.discount_pct ? "Final" : "Total"}
+                value={orderFinal(items, terms.discount_pct)}
                 currency={currency}
               />
             </div>
@@ -2077,7 +2086,9 @@ function VendorPoCreate({
     if (v) setVendorId(v.id);
     // 발주서 머리의 Quotation No. — 이 발주의 근거가 된 견적번호를 그대로 물려받는다.
     // 보증도 그 견적에 적힌 그대로 — 견적에 없으면 빈칸.
-    setTerms((t) => ({ ...t, vendor_quote_no: vq.vendor_quote_no || t.vendor_quote_no, warranty: (vq.terms?.warranty || "").trim() }));
+    setTerms((t) => ({ ...t, vendor_quote_no: vq.vendor_quote_no || t.vendor_quote_no, warranty: (vq.terms?.warranty || "").trim(),
+      // 3단계에서 협의해 적어 둔 총액 할인도 그대로 — 단가는 할인 전, Summary 에서 깎는다.
+      discount_pct: Number(vq.terms?.discount_pct || 0) }));
     // 단가를 불러오면 그 단가의 통화도 함께 — 안 그러면 KRW 단가가 USD 로 찍힌다.
     if (vq.currency) {
       setCurrency(vq.currency);
@@ -2211,12 +2222,18 @@ function VendorPoCreate({
       />
 
       {/* Payment Terms·Place 는 위 1·2번 칸에서 이미 물었으므로 여기선 뺀다. */}
+      <DiscountSummary
+        subtotal={orderSubtotal(items)}
+        discountPct={Number(terms.discount_pct || 0)}
+        onDiscountChange={(v) => setTerms((t) => ({ ...t, discount_pct: v }))}
+        currency={currency}
+      />
       <TermsEditor terms={terms} onChange={setTerms} rfqId={order?.rfq_id ?? null} omit={["payment_terms", "delivery_place"]} />
 
       <div className="form-actions stage-actions">
         <StageTotal
-          label="Total"
-          value={includedRows(items).reduce((s, it) => s + Number(it.amount || 0), 0)}
+          label={terms.discount_pct ? "Final" : "Total"}
+          value={orderFinal(items, terms.discount_pct)}
           currency={currency}
         />
         <button

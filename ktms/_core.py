@@ -972,6 +972,31 @@ def _total_amount(items) -> float:
     return sum(float(i.get("amount", 0) or 0) for i in _counted_rows(items))
 
 
+def _terms_discount(total: float, terms) -> float:
+    """terms.discount_pct(벤더 견적·발주서에 협의된 총액 할인율)로 깎는 금액(양수).
+    견적서와 같은 규칙(quotation_discount — 정수 반올림). 할인 없음이면 0."""
+    pct = float(((terms or {}).get("discount_pct") or 0) or 0)
+    if not pct or not total:
+        return 0.0
+    from services.kmaris_docs import quotation_discount
+    disc, _ = quotation_discount(total, pct)
+    return float(disc or 0)
+
+
+def _po_total(po) -> float:
+    """벤더 발주서(PurchaseOrder) 최종 금액 — 품목 합계 − 협의 할인(terms.discount_pct)."""
+    items = getattr(po, "items", None) or []
+    sub = _total_amount(items)
+    return round(sub - _terms_discount(sub, getattr(po, "terms", None)), 2)
+
+
+def _vq_total(vq) -> float:
+    """받은 벤더 견적(VendorQuote) 최종 금액 — 품목 합계 − 협의 할인(terms.discount_pct)."""
+    items = getattr(vq, "items", None) or []
+    sub = _total_amount(items)
+    return round(sub - _terms_discount(sub, getattr(vq, "terms", None)), 2)
+
+
 def _enum_val(v) -> str:
     return v.value if hasattr(v, "value") else str(v)
 
@@ -5872,6 +5897,9 @@ __all__ = [
     "_stage_auto_times",
     "_status_label",
     "_total_amount",
+    "_terms_discount",
+    "_po_total",
+    "_vq_total",
     "_tracking_url",
     "_vendor_po_email_body",
     "_vendor_rfq_email_body",

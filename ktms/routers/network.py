@@ -37,7 +37,7 @@ from _core import (
     VendorQuote,
     VendorRFQ,
     _enum_val,
-    _total_amount,
+    _total_amount, _terms_discount,
     _vquote_recv_iso,
     _vrfq_sent_iso,
     app,
@@ -346,15 +346,16 @@ def partners_network(months: int = 12):
                 if got:
                     v["maker_answered"].setdefault(mk, set()).add(vr.rfq_id)
 
-        for vid, d, cur, items, created in s.query(
+        for vid, d, cur, items, created, po_terms in s.query(
                 PurchaseOrder.vendor_id, PurchaseOrder.date, PurchaseOrder.currency,
-                PurchaseOrder.items, PurchaseOrder.created_at).all():
+                PurchaseOrder.items, PurchaseOrder.created_at, PurchaseOrder.terms).all():
             vk = ven_key.get(vid)
             day = _day(d, created)
             if not vk or not day or day < cutoff:
                 continue
             V[vk]["pos"] += 1
-            V[vk]["po_usd"] += usd(_total_amount(items), cur)
+            _sub = _total_amount(items)
+            V[vk]["po_usd"] += usd(_sub - _terms_discount(_sub, po_terms), cur)
             V[vk]["last_contact"] = max(V[vk]["last_contact"], day)
 
         # ── 메일: 기간 안의 건수(방향별)와 기간 무관 마지막 접촉 ─────────────────
@@ -709,12 +710,13 @@ def partners_network_trend(node: str, months: int = 12):
                 for mk in rows:
                     rows[mk]["asked"] = len(asked.get(mk, ()))
                     rows[mk]["answered"] = len(answered.get(mk, ()))
-                for d, created, cur, items in s.query(
+                for d, created, cur, items, po_terms in s.query(
                         PurchaseOrder.date, PurchaseOrder.created_at, PurchaseOrder.currency,
-                        PurchaseOrder.items).filter(PurchaseOrder.vendor_id.in_(ids)).all():
+                        PurchaseOrder.items, PurchaseOrder.terms).filter(PurchaseOrder.vendor_id.in_(ids)).all():
                     day = _day(d, created)
                     bump(day, "pos")
-                    bump(day, "po_usd", to_usd(_total_amount(items), cur))
+                    _sub = _total_amount(items)
+                    bump(day, "po_usd", to_usd(_sub - _terms_discount(_sub, po_terms), cur))
                 mail(s, EmailMessage.vendor_id, ids)
         else:
             fields = ["demand", "asked", "quoted"]

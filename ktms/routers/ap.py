@@ -197,6 +197,8 @@ def ap_by_order(order_id: int):
                 "currency": po.currency or "KRW",
                 "date": po.date or "",
                 "items": po.items or [],
+                # 발주서에 협의된 총액 할인율(%) — 청구 품목을 P/O 에서 채울 때 마이너스 DISCOUNT 줄로 붙인다.
+                "discount_pct": float(((po.terms or {}).get("discount_pct") or 0) or 0),
                 "vendor_bank": banks.get(_name_key(vendor)),
                 "ap": _ap_out(existing, po.po_no or "", vendor) if existing else None,
             })

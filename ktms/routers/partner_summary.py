@@ -41,7 +41,7 @@ from _core import (
     _pipeline_stage,
     _project_no_map,
     _status_label,
-    _total_amount,
+    _total_amount, _po_total, _vq_total,
     _vquote_recv_iso,
     _vrfq_sent_iso,
     app,
@@ -258,7 +258,7 @@ def _vendor_summary(s, key, user, today, money):
                 reply = None
             qrows.append({"vq_id": vq.id, "no": vq.vendor_quote_no or "", "received": recv[:10],
                           "reply_days": reply, "currency": (vq.currency or "USD").upper(),
-                          "total": round(_total_amount(vq.items or []), 2) if money else None,
+                          "total": _vq_total(vq) if money else None,
                           "valid_until": vq.valid_until or ""})
         stage = _pipeline_stage(s, r.id)
         # 견적 불가(No quote) — 상태값은 VendorRFQ.status, 통보 일시·사유는 3단계 활동기록에 산다.
@@ -313,7 +313,7 @@ def _vendor_summary(s, key, user, today, money):
     po_value: dict = {}
     po_rows = []
     for p in sorted(pos, key=lambda p: p.date or "", reverse=True):
-        amt = round(_total_amount(p.items or []), 2)
+        amt = _po_total(p)
         _add(po_value, p.currency, amt)
         rid = order_rfq.get(p.order_id)
         po_rows.append({"po_id": p.id, "po_no": p.po_no or "", "date": p.date or "",

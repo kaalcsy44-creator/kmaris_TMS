@@ -2610,6 +2610,15 @@ function VendorQuoteDetailModal({
             }
           />
           </div>
+          {/* 협의된 총액 할인 — 단가는 받은 그대로 두고 Subtotal − Discount = Final.
+              terms.discount_pct 로 저장돼 6단계 발주서 "Load vendor quote" 때 함께 넘어간다. */}
+          <DiscountSummary
+            subtotal={vqSubtotal(items)}
+            discountPct={Number(terms.discount_pct || 0)}
+            onDiscountChange={(v) => setTerms((t) => ({ ...t, discount_pct: v }))}
+            currency={currency}
+            rate={fxRate ?? USD_KRW_RATE}
+          />
           <TermsEditor terms={terms} onChange={setTerms} rfqId={d?.rfq_id ?? null} />
           <div className="form-field" style={{ marginTop: 8 }}>
             <label>Notes</label>
@@ -2618,8 +2627,8 @@ function VendorQuoteDetailModal({
           </fieldset>
           <div className="form-actions stage-actions">
             <StageTotal
-              label="Total"
-              value={countedItems(items).reduce((s, it) => s + Number(it.cost_price || 0) * Number(it.qty || 1), 0)}
+              label={terms.discount_pct ? "Final" : "Total"}
+              value={vqFinal(items, terms.discount_pct)}
               currency={currency}
               rate={fxRate ?? USD_KRW_RATE}
             />
@@ -4564,6 +4573,15 @@ function VendorQuoteAction({
             }
           />
 
+          {/* 협의된 총액 할인 — 단가는 받은 그대로 두고 Subtotal − Discount = Final.
+              terms.discount_pct 로 저장돼 6단계 발주서 "Load vendor quote" 때 함께 넘어간다. */}
+          <DiscountSummary
+            subtotal={vqSubtotal(items)}
+            discountPct={Number(terms.discount_pct || 0)}
+            onDiscountChange={(v) => setTerms((t) => ({ ...t, discount_pct: v }))}
+            currency={currency}
+            rate={fxRate ?? USD_KRW_RATE}
+          />
           <TermsEditor terms={terms} onChange={setTerms} rfqId={rfqId} />
 
           <div className="form-field" style={{ marginTop: 8 }}>
@@ -4573,8 +4591,8 @@ function VendorQuoteAction({
 
           <div className="form-actions stage-actions">
             <StageTotal
-              label="Total"
-              value={countedItems(items).reduce((s, it) => s + Number(it.cost_price || 0) * Number(it.qty || 1), 0)}
+              label={terms.discount_pct ? "Final" : "Total"}
+              value={vqFinal(items, terms.discount_pct)}
               currency={currency}
               rate={fxRate ?? USD_KRW_RATE}
             />
@@ -5192,6 +5210,18 @@ function mergeParsedItems(
     if (!p) return row;
     return normalizeVendorQuoteItem({ ...row, ...p, maker: p.maker ?? p.manufacturer ?? row.maker });
   });
+}
+
+/** 받은 벤더 견적 품목 합계(Subtotal) — 원가(cost_price) × 수량, 옵션 제목·제외 줄 빼고. */
+function vqSubtotal(items: VendorQuoteItem[]): number {
+  return countedItems(items).reduce((s, it) => s + Number(it.cost_price || 0) * Number(it.qty || 1), 0);
+}
+
+/** 받은 벤더 견적 최종 금액 = Subtotal − 협의 할인(terms.discount_pct). DiscountSummary 와 같은 계산. */
+function vqFinal(items: VendorQuoteItem[], discountPct: number | null | undefined): number {
+  const sub = vqSubtotal(items);
+  const disc = Math.round(sub * (Number(discountPct || 0) / 100) * 100) / 100;
+  return Math.round((sub - disc) * 100) / 100;
 }
 
 function normalizeVendorQuoteItem(raw: Partial<VendorQuoteItem> & { manufacturer?: string }): VendorQuoteItem {

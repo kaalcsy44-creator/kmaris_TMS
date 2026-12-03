@@ -781,7 +781,7 @@ function ApAddForm({
   const canEdit = can("ar", "create") || can("ar", "edit");
   // 읽기모드(단계 화면 토글)에선 권한이 있어도 폼을 잠근다.
   const { editing: canWriteNow, readMode, fieldsetProps } = useEditGate(canEdit);
-  const poItems = useMemo(() => workItemsToTax(row.items), [row.items]);
+  const poItems = useMemo(() => withPctDiscount(workItemsToTax(row.items), row.discount_pct), [row.items, row.discount_pct]);
   // 추가 매입은 벤더 P/O 가 없어 공급사를 잡아 줄 것이 없다 — 직접 고른다.
   const isExtraRow = extra || (row.ap?.kind ?? (row.po_id ? "main" : "extra")) === "extra";
   const [vendorId, setVendorId] = useState<number | "">(row.vendor_id ?? "");
@@ -802,14 +802,15 @@ function ApAddForm({
   // 견적 총액 — 매입 견적에는 금액 칸이 없어 수량×단가로 낸다(vendorQuoteItemsToTax 와
   // 같은 규칙). AR 의 "Load quote…" 가 "번호 · USD 880" 으로 적는 것과 같은 자리다 —
   // 어느 견적인지 번호만으로는 안 잡히고, 금액이 있어야 고르기 전에 짚인다.
-  const vendorQuoteTotal = (q: { items?: VendorQuoteItem[] }) =>
-    vendorQuoteItemsToTax(q.items).reduce((n, it) => n + num(it.amount), 0);
+  const vendorQuoteTotal = (q: { items?: VendorQuoteItem[]; terms?: { discount_pct?: number } }) =>
+    withPctDiscount(vendorQuoteItemsToTax(q.items), q.terms?.discount_pct).reduce((n, it) => n + num(it.amount), 0);
   // 견적 하나를 고르면 그 견적이 아는 것은 전부 앉힌다 — 품목만 옮기고 공급사와 번호를
   // 손으로 다시 적게 하면, 정작 그 견적에 적혀 있는 것을 두 번 치는 일이 된다.
   const loadVendorQuote = (qid: number) => {
     const q = dealVendorQuotes.find((x) => x.id === qid);
     if (!q) return;
-    setItems(vendorQuoteItemsToTax(q.items));
+    // 3단계에서 협의해 적어 둔 총액 할인은 마이너스 DISCOUNT 줄로 함께 온다.
+    setItems(withPctDiscount(vendorQuoteItemsToTax(q.items), q.terms?.discount_pct));
     // 공급사는 견적에 딸린 사실이라 고를 때마다 따라간다.
     if (q.vendor_id) setVendorId(q.vendor_id);
     setForm((f) => ({
@@ -1623,6 +1624,17 @@ function workItemsToTax(items: DocumentWorkItem[] | undefined | null): TaxInvoic
 function withDocDiscount(items: TaxInvoiceItem[], terms: Record<string, unknown> | null | undefined): TaxInvoiceItem[] {
   const disc = Math.abs(num(terms?.discount as number | string | undefined));
   if (!items.length || !disc) return items;
+  return [...items, { description: "DISCOUNT", part_no: "", qty: 1, unit_price: -disc, amount: -disc } as TaxInvoiceItem];
+}
+
+/** 벤더 견적·발주서의 총액 할인율(terms.discount_pct, %)을 마이너스 "DISCOUNT" 한 줄로 붙인다.
+ *  할인액은 발주서 PDF 와 같은 정수 반올림(_core._terms_discount) — 청구액이 발주서 Final 과 같게. */
+function withPctDiscount(items: TaxInvoiceItem[], pct: number | null | undefined): TaxInvoiceItem[] {
+  const p = num(pct);
+  if (!items.length || !p) return items;
+  const sub = items.filter((it) => !it.excluded).reduce((n, it) => n + num(it.amount), 0);
+  const disc = Math.round(sub * p / 100);
+  if (!disc) return items;
   return [...items, { description: "DISCOUNT", part_no: "", qty: 1, unit_price: -disc, amount: -disc } as TaxInvoiceItem];
 }
 

@@ -1973,6 +1973,17 @@ def make_purchase_order_xlsx(
     else:
         write_total_row(trow, "Total", (f"=SUM(G{first}:G{last})" if last >= first else 0))
 
+    # 협의된 총액 할인(terms.discount_pct) — PDF 와 같이 Total 밑에 할인액·최종금액 두 줄.
+    from services.kmaris_docs import quotation_discount
+    po_disc_pct = _num(terms.get("discount_pct", 0))
+    final_total = total
+    if po_disc_pct:
+        disc, final_total = quotation_discount(total, po_disc_pct)
+        trow += 1
+        write_total_row(trow, f"Discount ({round(po_disc_pct, 2):g}%)", -disc)
+        trow += 1
+        write_total_row(trow, "Final Total", f"=G{trow - 2}+G{trow - 1}")
+
     # ── 합계 문장(우측 정렬) ────────────────────────────────────────────
     r = trow + 1
     merge(r, 1, r, NCOL)
@@ -1982,7 +1993,7 @@ def make_purchase_order_xlsx(
     from openpyxl.cell.rich_text import CellRichText, TextBlock
     from openpyxl.cell.text import InlineFont
     put(r, 1, CellRichText(
-        TextBlock(InlineFont(rFont="Noto Sans KR", b=True, sz=11), f"Total: {_money(total, currency, po_dec)}"),
+        TextBlock(InlineFont(rFont="Noto Sans KR", b=True, sz=11), f"Total: {_money(final_total, currency, po_dec)}"),
         TextBlock(InlineFont(rFont="Noto Sans KR", sz=11), "  (VAT Excluded)"),
     ), font=bold, align=right)
     ws.row_dimensions[r].height = 18

@@ -46,7 +46,7 @@ from _core import (
     _finance_payable_row,
     _finance_receivable_rows,
     _items_cost_total,
-    _total_amount, _order_total,
+    _total_amount, _order_total, _po_total,
     app,
     date,
     get_current_user,
@@ -1614,7 +1614,7 @@ def _po_period_date(po) -> str:
 
 def _po_cost(po) -> float:
     """벤더 발주 원가 — 품목 amount 합계, 없으면 cost_price×qty 폴백."""
-    return _total_amount(po.items) or _items_cost_total(po.items)
+    return _po_total(po) or _items_cost_total(po.items)
 
 
 def _ap_period_date(ap) -> str:
@@ -3657,7 +3657,7 @@ def finance_project_summary(rfq_id: int):
         for po in pos:
             row = vrow(po.vendor_id or 0)
             cur = (po.currency or "KRW").upper()
-            amt = round(_total_amount(po.items), 2)
+            amt = _po_total(po)
             ap = next((a for a in aps if a.po_id == po.id), None)
             row["pos"].append({
                 "po_no": po.po_no or "", "date": po.date or "", "currency": cur, "amount": amt,

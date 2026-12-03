@@ -68,7 +68,7 @@ from _core import (
     _days_since_iso,
     steps_for,
     _status_label,
-    _total_amount, _order_total,
+    _total_amount, _order_total, _po_total,
     _vrfq_sent_iso,
     _vquote_recv_iso,
     app,
@@ -605,7 +605,7 @@ def pipeline_overview(customer_id: int | None = None, work_type: str | None = No
                 _sales_usd += (_st / usd_krw_rate()) if _oc == "KRW" else _st
                 for _vp in s.query(PurchaseOrder).filter_by(order_id=oo.id).all():
                     _has_po = True
-                    _pt = _total_amount(_vp.items or []) or _items_cost_total(_vp.items or [])
+                    _pt = _po_total(_vp) or _items_cost_total(_vp.items or [])
                     _pc = (getattr(_vp, "currency", None) or _oc or "USD").upper()
                     _purchase_usd += (_pt / usd_krw_rate()) if _pc == "KRW" else _pt
                     if not _purchase_cur:
@@ -1613,7 +1613,7 @@ def statistics(months: int = 12):
                 sales += _usd(_order_total(oo), getattr(oo, "currency", None))
                 for vp in pos_by_order.get(oo.id, []):
                     has_po = True
-                    pt = _total_amount(vp.items or []) or _items_cost_total(vp.items or [])
+                    pt = _po_total(vp) or _items_cost_total(vp.items or [])
                     purchase += _usd(pt, getattr(vp, "currency", None) or getattr(oo, "currency", None))
             if sales <= 0:
                 continue

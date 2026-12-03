@@ -991,6 +991,9 @@ export type QuotationTerms = {
   packing?: string;
   warranty?: string;
   remarks?: string;          // 견적서 Remark 섹션(품목표와 T&C 사이) 본문
+  /** 협의된 총액 할인율(%) — 받은 벤더 견적(3단계)·벤더 발주서(6단계)에서 쓴다.
+   *  품목 단가는 할인 전 그대로, Subtotal − Discount = Final(견적·오더의 discount_pct 와 같은 뜻). */
+  discount_pct?: number;
   // 견적서에 찍을 표준 T&C 문장 id 목록(web/lib/terms.ts QUOTATION_CLAUSES).
   // 값이 없으면 "고른 적 없음" = 전체 문장 인쇄(기존 견적 그대로).
   clauses?: string[];
@@ -1582,6 +1585,8 @@ export type ApByOrderRow = {
   currency: string;
   date: string;
   items: DocumentWorkItem[];   // 원본 P/O 품목(Load P/O 로 청구 품목에 채움)
+  /** 발주서에 협의된 총액 할인율(%) — 0/없음 = 할인 없음. */
+  discount_pct?: number;
   /** 이 거래선 회사의 입금 계좌(거래선 명부, 회사 단위 값). 없으면 null. */
   vendor_bank?: BankAccount | null;
   ap: ApRow | null;
