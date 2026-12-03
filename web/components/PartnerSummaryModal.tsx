@@ -295,7 +295,7 @@ function CustomerView({ d, open }: { d: PartnerSummary; open: (id: number) => vo
   );
 }
 
-type VState = "all" | "waiting" | "replied" | "ordered";
+type VState = "all" | "waiting" | "replied" | "noquote" | "ordered";
 function VendorView({ d, open }: { d: PartnerSummary; open: (id: number) => void }) {
   const rfqs = d.rfqs ?? [];
   const st = d.stats!;
@@ -303,7 +303,7 @@ function VendorView({ d, open }: { d: PartnerSummary; open: (id: number) => void
   const [f, setF] = useState<VState>("all");
   const isWaiting = (x: PartnerVendorRfq) => !x.quotes.length && !x.declined;
   const rows = rfqs.filter((x) =>
-    f === "all" ? true : f === "waiting" ? isWaiting(x) : f === "replied" ? x.quotes.length > 0 : x.ordered,
+    f === "all" ? true : f === "waiting" ? isWaiting(x) : f === "replied" ? x.quotes.length > 0 : f === "noquote" ? x.declined : x.ordered,
   );
   return (
     <>
@@ -311,10 +311,11 @@ function VendorView({ d, open }: { d: PartnerSummary; open: (id: number) => void
         <Tile label="RFQs sent" value={st.asked} />
         <Tile
           label="Replied"
-          value={`${st.replied} / ${st.asked}`}
-          sub={st.asked ? `${Math.round((st.replied / st.asked) * 100)}% reply rate` : undefined}
+          value={`${st.replied + st.declined} / ${st.asked}`}
+          sub={st.asked ? `${Math.round(((st.replied + st.declined) / st.asked) * 100)}% reply rate · ${st.replied} quoted` : undefined}
         />
         <Tile label="Waiting for reply" value={st.waiting} tone={st.waiting ? "warn" : undefined} />
+        <Tile label="No quote" value={st.declined} sub={st.asked ? `${Math.round((st.declined / st.asked) * 100)}% of RFQs` : undefined} />
         <Tile label="Avg. reply time" value={st.avg_reply_days == null ? "—" : `${st.avg_reply_days}d`} />
         <Tile label="P/O issued" value={st.pos} sub={m ? money(m.po_value) : undefined} tone="good" />
         {m ? <Tile label="Unpaid to vendor" value={money(m.payable)} tone={Object.keys(m.payable).length ? "warn" : undefined} /> : null}
@@ -328,7 +329,8 @@ function VendorView({ d, open }: { d: PartnerSummary; open: (id: number) => void
           opts={[
             ["all", "All", rfqs.length],
             ["waiting", "Waiting", rfqs.filter(isWaiting).length],
-            ["replied", "Replied", rfqs.filter((x) => x.quotes.length).length],
+            ["replied", "Quoted", rfqs.filter((x) => x.quotes.length).length],
+            ["noquote", "No quote", rfqs.filter((x) => x.declined).length],
             ["ordered", "Ordered", rfqs.filter((x) => x.ordered).length],
           ]}
         />
@@ -371,7 +373,12 @@ function VendorView({ d, open }: { d: PartnerSummary; open: (id: number) => void
                           </div>
                         ))
                       ) : x.declined ? (
-                        <span className="muted">Declined</span>
+                        <div className="psum-noquote">
+                          <span className="psum-nq">✕ No quote</span>
+                          {x.decline?.date ? <span> {x.decline.date}</span> : null}
+                          {x.decline?.after_days != null ? <span className="muted"> ({x.decline.after_days}d)</span> : null}
+                          {x.decline?.reason ? <div className="psum-nq-reason">{x.decline.reason}</div> : null}
+                        </div>
                       ) : (
                         <span className={(x.days ?? 0) >= 5 ? "psum-bad" : "psum-warn"}>No reply yet</span>
                       )}

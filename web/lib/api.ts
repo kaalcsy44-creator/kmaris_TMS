@@ -308,6 +308,8 @@ export type PartnerVendorRfq = {
   sent: string; days: number | null; to: string; items_n: number; items: string[];
   quotes: { vq_id: number; no: string; received: string; reply_days: number | null; currency: string; total: number | null; valid_until: string }[];
   declined: boolean; ordered: boolean; stage: number; status: string; deal_lost: boolean;
+  /** 견적 불가 통보 — 일시·회신까지 걸린 일수·사유(3단계 활동기록). */
+  decline: { date: string; after_days: number | null; reason: string; pic: string } | null;
 };
 export type PartnerSummary = {
   kind: PartnerKind; today: string; money_visible: boolean;
@@ -319,7 +321,7 @@ export type PartnerSummary = {
   vessels?: string[];
   makers?: string[];
   rfqs?: PartnerVendorRfq[];
-  stats?: { asked: number; replied: number; waiting: number; avg_reply_days: number | null; pos: number };
+  stats?: { asked: number; replied: number; waiting: number; declined: number; avg_reply_days: number | null; pos: number };
   vendors?: { name: string; country: string; key: string }[];
   money?: {
     // 고객

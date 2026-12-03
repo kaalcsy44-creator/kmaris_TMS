@@ -23583,3 +23583,6 @@ table.perm-matrix th.perm-role .perm-acct-add {
   .psum { max-height: 100vh; height: 100%; border-radius: 0; }
   .psum-info dt { width: 84px; }
 }
+.psum-nq { color: #8a4b12; font-weight: 700; white-space: nowrap; }
+.psum-noquote { white-space: nowrap; }
+.psum-nq-reason { white-space: normal; color: #5a6b82; font-size: 12px; margin-top: 2px; max-width: 280px; }

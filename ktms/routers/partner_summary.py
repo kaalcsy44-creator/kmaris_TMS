@@ -51,6 +51,7 @@ from _core import (
     require_token,
 )
 from routers.network import _MakerMatcher, _ckey, _item_makers, _mkey
+from routers.sourcing import _VRFQ_DECLINED, _decline_note_index, _split_decline_text
 
 
 def _today() -> str:
@@ -224,6 +225,7 @@ def _vendor_summary(s, key, user, today, money):
     cust_names = {c.id: c.name for c in s.query(Customer.id, Customer.name).all()}
     allowed = {r.id: r for r in _apply_owner_filter(s.query(RFQ), RFQ, user, 0, None).all()}
 
+    vname = {v.id: v.name for v in rows}
     vrfqs = [x for x in s.query(VendorRFQ).filter(VendorRFQ.vendor_id.in_(ids)).all()
              if x.rfq_id in allowed]
     vq_by_vrfq: dict[int, list] = {}
@@ -259,6 +261,22 @@ def _vendor_summary(s, key, user, today, money):
                           "total": round(_total_amount(vq.items or []), 2) if money else None,
                           "valid_until": vq.valid_until or ""})
         stage = _pipeline_stage(s, r.id)
+        # 견적 불가(No quote) — 상태값은 VendorRFQ.status, 통보 일시·사유는 3단계 활동기록에 산다.
+        declined = (x.status or "") == _VRFQ_DECLINED and not qrows
+        decline = None
+        if declined:
+            log = list((r.stage_notes or {}).get("3", []) or [])
+            i = _decline_note_index(log, x, " ".join((vname.get(x.vendor_id) or "").split()))
+            e = log[i] if i >= 0 else {}
+            when = str(e.get("datetime") or "")
+            try:
+                after = round((_dt.fromisoformat(when[:16] if len(when) >= 16 else when[:10])
+                               - _dt.fromisoformat(sent[:16] if len(sent) >= 16 else sent[:10])).total_seconds() / 86400, 1)
+            except ValueError:
+                after = None
+            decline = {"date": when[:10], "after_days": after,
+                       "reason": _split_decline_text(e.get("text", "")) if i >= 0 else "",
+                       "pic": e.get("pic", "") if i >= 0 else ""}
         sent_rows.append({
             "vrfq_id": x.id, "rfq_id": r.id,
             "project_no": proj_no.get(r.id, ""), "title": r.project_title or "",
@@ -268,7 +286,8 @@ def _vendor_summary(s, key, user, today, money):
             "to": x.sent_to_email or "",
             "items_n": n, "items": preview,
             "quotes": qrows,
-            "declined": "decline" in str(x.status or "").lower() or "거절" in str(x.status or ""),
+            "declined": declined,
+            "decline": decline,
             "ordered": r.id in po_rfqs,
             "stage": stage, "status": _status_label(stage, r.work_type),
             "deal_lost": r.status == RFQStatus.LOST,
@@ -285,6 +304,7 @@ def _vendor_summary(s, key, user, today, money):
         "rfqs": sent_rows,
         "stats": {"asked": asked, "replied": replied,
                   "waiting": sum(1 for x in sent_rows if not x["quotes"] and not x["declined"]),
+                  "declined": sum(1 for x in sent_rows if x["declined"]),
                   "avg_reply_days": round(sum(waits) / len(waits), 1) if waits else None,
                   "pos": len(pos)},
     }
