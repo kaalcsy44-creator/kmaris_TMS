@@ -1064,6 +1064,8 @@ export type VendorQuoteForImport = {
   vendor: string;
   received_date: string;
   received_at?: string;
+  /** 벤더 견적 유효기간 "YYYY-MM-DD"(없으면 빈 값). */
+  valid_until?: string;
   currency: string;
   items: VendorQuoteItem[];
   terms?: QuotationTerms;

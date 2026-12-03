@@ -287,6 +287,12 @@ function daysBetweenDates(from: string, to: string): number | null {
 }
 
 /** 신규 문서의 기본 유효기간(발송일 + 30일). */
+/** 고른 벤더 견적들의 유효기간 중 가장 이른 날("YYYY-MM-DD"). 적힌 게 없으면 "". */
+function earliestValidUntil(quotes: { valid_until?: string }[]): string {
+  const ds = quotes.map((q) => (q.valid_until || "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  return ds[0] || "";
+}
+
 function defaultValidUntil(sentAt: string): string {
   return addDaysToDate(sentAt, DEFAULT_VALID_DAYS);
 }
@@ -3090,6 +3096,9 @@ function CustomerQuoteDetailModal({
     // 세 곳이 서로 다르게 적은 조건을 겹쳐 쓰면 마지막 한 곳의 조건이 고객에게 나간다 —
     // 그런 칸은 그대로 두고, 같은 값(DESMI 두 건의 "Shanghai, China")은 옮긴다.
     setTerms((prev) => mergeTermsFromVendorQuote(prev, agreedTerms(vendorQuotes.filter((v) => ids.includes(v.id)))));
+    // 견적 유효기간 — 벤더 견적의 유효기간을 따라간다(여러 장이면 가장 이른 날: 그 뒤엔 원가가 안 지켜진다).
+    const vu = earliestValidUntil(vendorQuotes.filter((v) => ids.includes(v.id)));
+    if (vu) setValidUntil(vu);
     // 옛 문서 링크는 여기서 손을 뗀다 — 이제 출처는 줄에 적혀 있다.
     setImportVqId("");
     setMsg(r.msg);
@@ -5944,6 +5953,9 @@ function CustomerQuoteAction({
     // 세 곳이 서로 다르게 적은 조건을 겹쳐 쓰면 마지막 한 곳의 조건이 고객에게 나간다 —
     // 그런 칸은 그대로 두고, 같은 값(DESMI 두 건의 "Shanghai, China")은 옮긴다.
     setTerms((prev) => mergeTermsFromVendorQuote(prev, agreedTerms(vendorQuotes.filter((v) => ids.includes(v.id)))));
+    // 견적 유효기간 — 벤더 견적의 유효기간을 따라간다(여러 장이면 가장 이른 날: 그 뒤엔 원가가 안 지켜진다).
+    const vu = earliestValidUntil(vendorQuotes.filter((v) => ids.includes(v.id)));
+    if (vu) setValidUntil(vu);
     setImportVqId("");
     setMsg(r.msg);
     // 품목은 들어왔지만 기본 마진이 계산 불가 값이면 단가가 원가 그대로 들어온다 — 알려 준다.
@@ -7150,8 +7162,8 @@ function CustomerQuoteItemEditor({
   );
 }
 
-// 자릿수(ROUNDUP num_digits) 기본값 — 엑셀 템플릿과 동일하게 1,000단위 올림.
-const DEFAULT_ROUND_DIGITS = -3;
+// 자릿수(ROUNDUP num_digits) 기본값 — 100단위 올림(2026-12 사용자 요청, 이전엔 1,000단위).
+const DEFAULT_ROUND_DIGITS = -2;
 
 // 마진은 앱 전체가 판매가 기준((판매−원가)/판매)이라 100% 이상은 성립하지 않는다
 // (단가 = 원가 ÷ (1 − 마진) 에서 분모가 0 이하). 이 경우 계산식은 원가를 그대로 돌려주는데,
@@ -7160,7 +7172,7 @@ const DEFAULT_ROUND_DIGITS = -3;
 const MAX_MARGIN_PCT = 100;
 
 // Pricing 밴드 마진의 최초값 — 저장된 값도, 품목에서 읽을 값도 없을 때만 쓴다.
-const DEFAULT_MARGIN_PCT = 40;
+const DEFAULT_MARGIN_PCT = 30;
 
 // 통화 최초값 — 매입(공급사 견적·원가)은 국내 공급사가 원화로 견적하는 게 보통이라 KRW,
 // 매출(고객 견적 판매가)은 선주·해외 고객 상대라 USD 로 시작한다. 저장된 값이 있으면
