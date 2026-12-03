@@ -4,16 +4,20 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import type { TermRow } from "@/lib/types";
 import { suggestClauses, type ClauseSuggestion } from "@/lib/api";
 
-/* 견적서 Remark · Terms & Conditions 행 편집기(4단계). 한 행 = 문서의 한 줄(•).
-   체크한 행만 인쇄하고, 순서는 손잡이 끌기나 ↑↓ 로 바꾼다. 아래 입력칸에 국문(문장·단어)을
-   넣으면 영문 문장을 추천받아 행으로 더한다. 저장은 견적 저장으로 한다. */
+/* 문서 Remark · Terms & Conditions 행 편집기(견적·받은 견적·고객 P/O·발주서 공통). 한 행 = 문서의
+   한 줄(•). 체크한 행만 인쇄하고, 순서는 손잡이 끌기나 ↑↓ 로 바꾼다. 아래 입력칸에 적은 메모를
+   영문(EN) 또는 국문(KO) 문장으로 추천받아 행으로 더하고, 적힌 행도 EN/KO 로 바꿔 쓸 수 있다.
+   저장은 그 문서 저장으로 한다. */
 export default function TermRowsEditor({
   kind,
   rows,
   onChange,
   standard = [],
+  docName = "quotation",
 }: {
   kind: "remark" | "terms";
+  /** 머리글·도움말에 쓰는 문서 이름("Lines printed on the …"). */
+  docName?: string;
   rows: TermRow[];
   onChange: (rows: TermRow[]) => void;
   /** 표준 문장(지금 거래조건 값이 들어간 문구) — id 있는 행의 자동 문구이자 되살릴 목록. */
@@ -25,7 +29,8 @@ export default function TermRowsEditor({
   const [points, setPoints] = useState<ClauseSuggestion[] | null>(null);
   // 한 행의 영문 문장 후보. 행 번호가 아니라 글로 찾는다 — 기다리는 사이 순서를 바꾸거나 지워도
   // 엉뚱한 행에 붙지 않고, 그 행을 고치면 후보도 사라진다.
-  const [rowSugg, setRowSugg] = useState<{ text: string; options: string[] | null; err?: string } | null>(null);
+  const [rowSugg, setRowSugg] = useState<{ text: string; lang: "en" | "ko"; options: string[] | null; err?: string } | null>(null);
+  const [busyLang, setBusyLang] = useState<"en" | "ko">("en");
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -91,11 +96,12 @@ export default function TermRowsEditor({
     }
   }
 
-  async function suggest() {
+  async function suggest(lang: "en" | "ko") {
     setBusy(true);
+    setBusyLang(lang);
     setErr(null);
     try {
-      setPoints((await suggestClauses(draft.trim(), kind)).points);
+      setPoints((await suggestClauses(draft.trim(), kind, false, lang)).points);
     } catch (e) {
       setPoints(null);
       setErr(e instanceof Error ? e.message : "Suggestion failed");
@@ -104,13 +110,13 @@ export default function TermRowsEditor({
     }
   }
 
-  async function suggestRow(text: string) {
-    setRowSugg({ text, options: null });
+  async function suggestRow(text: string, lang: "en" | "ko") {
+    setRowSugg({ text, lang, options: null });
     // 그사이 다른 행을 눌렀으면 늦게 온 답은 버린다.
     const settle = (p: { options: string[]; err?: string }) =>
-      setRowSugg((cur) => (cur?.text === text ? { text, ...p } : cur));
+      setRowSugg((cur) => (cur?.text === text && cur.lang === lang ? { text, lang, ...p } : cur));
     try {
-      settle({ options: (await suggestClauses(text, kind, true)).points[0]?.options ?? [] });
+      settle({ options: (await suggestClauses(text, kind, true, lang)).points[0]?.options ?? [] });
     } catch (e) {
       settle({ options: [], err: e instanceof Error ? e.message : "Suggestion failed" });
     }
@@ -139,7 +145,7 @@ export default function TermRowsEditor({
   return (
     <div className="trows">
       <div className="clause-head">
-        <span className="clause-title">{kind === "terms" ? "Clauses printed on the quotation" : "Lines printed on the quotation"}</span>
+        <span className="clause-title">{kind === "terms" ? `Clauses printed on the ${docName}` : `Lines printed on the ${docName}`}</span>
         <span className="clause-count">{printed} / {rows.length}</span>
         {missing.length ? (
           <button
@@ -195,7 +201,7 @@ export default function TermRowsEditor({
               <input
                 type="checkbox"
                 checked={r.on}
-                title="Print on the quotation"
+                title={`Print on the ${docName}`}
                 aria-label={`Print row ${i + 1}`}
                 onChange={(e) => patch(i, { on: e.target.checked })}
               />
@@ -209,16 +215,19 @@ export default function TermRowsEditor({
                 />
               </div>
               <span className="trow-tools">
-                <button
-                  type="button"
-                  className="trow-btn en"
-                  title="Rewrite this row as an English sentence"
-                  aria-label={`Rewrite row ${i + 1} as an English sentence`}
-                  disabled={!textOf(r).trim() || (suggAt === i && !rowSugg?.options)}
-                  onClick={() => suggestRow(textOf(r).trim())}
-                >
-                  {suggAt === i && !rowSugg?.options ? "…" : "EN"}
-                </button>
+                {(["en", "ko"] as const).map((lg) => (
+                  <button
+                    key={lg}
+                    type="button"
+                    className="trow-btn en"
+                    title={lg === "en" ? "Rewrite this row as an English sentence" : "이 행을 국문 문장으로 바꿔 쓰기"}
+                    aria-label={`Rewrite row ${i + 1} in ${lg === "en" ? "English" : "Korean"}`}
+                    disabled={!textOf(r).trim() || (suggAt === i && !rowSugg?.options)}
+                    onClick={() => suggestRow(textOf(r).trim(), lg)}
+                  >
+                    {suggAt === i && !rowSugg?.options && rowSugg?.lang === lg ? "…" : lg.toUpperCase()}
+                  </button>
+                ))}
                 {r.id && r.text != null ? (
                   <button
                     type="button"
@@ -277,12 +286,15 @@ export default function TermRowsEditor({
           rows={2}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Type in Korean (국문) — sentences or just words, one point per line. English works too."
-          aria-label="Text to turn into English"
+          placeholder="Type a memo in Korean or English — sentences or just words, one point per line. Then pick English or Korean wording."
+          aria-label="Text to turn into document lines"
         />
         <div className="trow-compose-btns">
-          <button type="button" className="btn sm primary" disabled={busy || !draft.trim()} onClick={suggest}>
-            {busy ? "Writing…" : "Suggest English"}
+          <button type="button" className="btn sm primary" disabled={busy || !draft.trim()} onClick={() => suggest("en")}>
+            {busy && busyLang === "en" ? "Writing…" : "Suggest English"}
+          </button>
+          <button type="button" className="btn sm primary" disabled={busy || !draft.trim()} onClick={() => suggest("ko")}>
+            {busy && busyLang === "ko" ? "작성 중…" : "국문 추천"}
           </button>
           <button
             type="button"

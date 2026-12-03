@@ -135,27 +135,30 @@ export default function TermsEditor({
     );
   }
 
-  // Remarks 는 거래조건 칸 밑에 붙어 있지 않고 같은 급의 섹션으로 그 위에 선다.
-  const remarkText = terms.remarks ?? "";
-  const remarkList = remarkText.split("\n").map((l) => l.trim()).filter(Boolean);
+  // Remark 는 4단계 견적서와 같은 행 편집기(한 행 = 인쇄 한 줄, 체크한 행만 인쇄, EN/KO 전환)로
+  // 거래조건 위 같은 급의 섹션에 선다. 인쇄값은 terms.remarks(켜진 행을 줄바꿈으로 이은 것)라
+  // PDF·Excel·"Load previous remarks" 는 그대로 읽는다.
   return (
     <>
-      <div className="stage-card" style={{ marginTop: 12 }}>
-        <div className="sub-h rmk-sec-h">
-          <span>Remarks</span>
-          {rfqId ? <RemarkHistoryPicker
-            rfqId={rfqId}
-            current={remarkList}
-            onAdd={(lines) => onChange({ ...terms, remarks: [...remarkList, ...lines].join("\n") })}
-          /> : null}
-        </div>
-        <textarea
-          rows={3}
-          style={{ minHeight: 72, width: "100%" }}
-          aria-label="Remarks"
-          value={remarkText}
-          onChange={(e) => onChange({ ...terms, remarks: e.target.value })}
-        />
+      <div className="stage-card terms-doc" style={{ marginTop: 12 }}>
+        <section className="terms-sec">
+          <div className="terms-sec-h">Remark</div>
+          <TermRowsEditor
+            kind="remark"
+            docName="document"
+            rows={remarkRows(terms)}
+            onChange={(rows) => onChange(withRemarkRows(terms, rows))}
+          />
+          {rfqId ? (
+            <RemarkHistoryPicker
+              rfqId={rfqId}
+              current={remarkRows(terms).map((r) => r.text ?? "")}
+              onAdd={(lines) =>
+                onChange(withRemarkRows(terms, [...remarkRows(terms), ...lines.map((text) => ({ text, on: true }))]))
+              }
+            />
+          ) : null}
+        </section>
       </div>
 
       <div className="stage-card" style={{ marginTop: 12 }}>

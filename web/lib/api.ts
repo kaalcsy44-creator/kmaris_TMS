@@ -2445,9 +2445,11 @@ export function suggestClauses(
   text: string,
   kind: "remark" | "terms",
   /** 이미 적힌 한 행을 문장으로 — 나누지 않고 한 항목으로 받는다. */
-  single = false
+  single = false,
+  /** en = 영문 문장으로(국문→영문), ko = 국문 문장으로(영문→국문). */
+  lang: "en" | "ko" = "en"
 ): Promise<{ points: ClauseSuggestion[] }> {
-  return post<{ points: ClauseSuggestion[] }>("/api/admin/clause-suggest", { text, kind, single });
+  return post<{ points: ClauseSuggestion[] }>("/api/admin/clause-suggest", { text, kind, single, lang });
 }
 export type SanctionsStatus = {
   updated_at: string;

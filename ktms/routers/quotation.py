@@ -184,18 +184,20 @@ class ClauseSuggestIn(BaseModel):
     text: str = ""
     kind: str = "remark"   # remark | terms — 견적서의 어느 섹션에 실을 문장인가
     single: bool = False   # 이미 적힌 한 행을 문장으로 — 여러 항목으로 나누지 않는다
+    lang: str = "en"       # en = 영문 문장으로, ko = 국문 문장으로(한영 전환)
 
 
 @app.post("/api/admin/clause-suggest", dependencies=[Depends(require_token)])
 def clause_suggest(body: ClauseSuggestIn):
-    """국문 메모 → 견적서 Remark / T&C 영문 문장 추천(Claude). 저장하지 않는다."""
+    """메모 → Remark / T&C 문장 추천(Claude) — 국문→영문(lang=en) 또는 영문→국문(lang=ko). 저장하지 않는다."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Type something first.")
     if len(text) > _clause.MAX_CHARS:
         raise HTTPException(status_code=400, detail=f"Too long — keep it under {_clause.MAX_CHARS} characters.")
     try:
-        return {"points": _clause.suggest(text, "terms" if body.kind == "terms" else "remark", body.single)}
+        return {"points": _clause.suggest(text, "terms" if body.kind == "terms" else "remark", body.single,
+                                          "ko" if body.lang == "ko" else "en")}
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"Suggestion failed: {exc}") from exc
 
