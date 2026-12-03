@@ -2764,7 +2764,9 @@ export type SearchResult = {
   matched_text: string;  // 매칭된 원본 텍스트(스니펫)
   href: string;          // 클릭 시 이동할 화면 경로
 };
-export type SearchData = { results: SearchResult[]; query: string };
+/** 이름이 검색어와 맞은 회사(고객·거래선·메이커) — 누르면 한눈 요약 창. */
+export type SearchPartner = { kind: "customer" | "vendor" | "maker"; name: string; country: string; records: number };
+export type SearchData = { results: SearchResult[]; partners?: SearchPartner[]; query: string };
 
 // ── 상단바 알림(종) ───────────────────────────────────────────────────────────
 // 서버가 조회 때마다 기존 데이터에서 세운다(저장된 알림 없음). id 는 읽음 표시용 안정 키.

@@ -295,6 +295,49 @@ export function globalSearch(q: string): Promise<SearchData> {
   return get<SearchData>(`/api/admin/search?q=${encodeURIComponent(q)}`);
 }
 
+// ── 거래선 한눈 요약(전역 검색 → 회사) ─────────────────────────────────────
+export type PartnerKind = "customer" | "vendor" | "maker";
+export type PartnerProject = {
+  rfq_id: number; project_no: string; title: string; customer: string; vessel: string;
+  received: string; days: number | null; stage: number; status: string;
+  state: "open" | "won" | "done" | "lost"; closed_reason: string;
+  items_n: number; items: string[]; po_nos: string[]; order_value: Record<string, number>;
+};
+export type PartnerVendorRfq = {
+  vrfq_id: number; rfq_id: number; project_no: string; title: string; customer: string; vrfq_no: string;
+  sent: string; days: number | null; to: string; items_n: number; items: string[];
+  quotes: { vq_id: number; no: string; received: string; reply_days: number | null; currency: string; total: number | null; valid_until: string }[];
+  declined: boolean; ordered: boolean; stage: number; status: string; deal_lost: boolean;
+};
+export type PartnerSummary = {
+  kind: PartnerKind; today: string; money_visible: boolean;
+  info: {
+    name: string; country: string[]; address: string[]; emails: string[]; phones: string[]; website: string;
+    people: { name: string; email: string; phone: string }[]; record_ids: number[];
+  };
+  projects?: PartnerProject[];
+  vessels?: string[];
+  makers?: string[];
+  rfqs?: PartnerVendorRfq[];
+  stats?: { asked: number; replied: number; waiting: number; avg_reply_days: number | null; pos: number };
+  vendors?: { name: string; country: string; key: string }[];
+  money?: {
+    // 고객
+    orders: number; order_value: Record<string, number>; invoiced: Record<string, number>;
+    received: Record<string, number>; outstanding: Record<string, number>; overdue: Record<string, number>;
+    open_ar: { ar_id: number; order_id: number; rfq_id: number; project_no: string; invoice_no: string; invoice_date: string;
+      currency: string; amount: number; outstanding: number; due: string; days_overdue: number }[];
+    // 거래선
+    po_value: Record<string, number>;
+    pos: { po_id: number; po_no: string; date: string; currency: string; amount: number; rfq_id: number; project_no: string }[];
+    payable: Record<string, number>;
+    open_ap: { ap_id: number; bill_no: string; currency: string; outstanding: number; due: string }[];
+  };
+};
+export function fetchPartnerSummary(kind: PartnerKind, name: string): Promise<PartnerSummary> {
+  return get(`/api/admin/partners/summary?kind=${kind}&name=${encodeURIComponent(name)}`);
+}
+
 export function fetchRfqDetail(id: number): Promise<RfqDetail> {
   return get<RfqDetail>(`/api/admin/rfq/${id}`);
 }

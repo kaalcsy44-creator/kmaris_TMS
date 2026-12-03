@@ -787,11 +787,14 @@ def global_search(q: str = "", limit: int = 40, user: dict = Depends(get_current
     훑어 매칭 결과를 반환한다. 본인 담당 스코프(own)는 파이프라인과 동일하게 강제된다."""
     term = (q or "").strip().lower()
     if len(term) < 2:
-        return {"results": [], "query": q}
+        return {"results": [], "partners": [], "query": q}
     tokens = [t for t in term.split() if t]
 
     s = get_session()
     try:
+        # 회사(고객·거래선·메이커) — 이름이 맞으면 결과 맨 위에 서고, 누르면 그 회사 요약 창이 열린다.
+        from routers.partner_summary import search_partners
+        partners = search_partners(s, tokens)
         cust = {c.id: c for c in s.query(Customer).all()}
         vessels = {v.id: v for v in s.query(Vessel).all()}
         vendor_names = {v.id: v.name for v in s.query(Vendor).all()}
@@ -921,7 +924,7 @@ def global_search(q: str = "", limit: int = 40, user: dict = Depends(get_current
             if len(results) >= limit:
                 break
 
-        return {"results": results, "query": q}
+        return {"results": results, "partners": partners, "query": q}
     finally:
         s.close()
 

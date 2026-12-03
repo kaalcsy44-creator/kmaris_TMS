@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { globalSearch } from "@/lib/api";
-import type { SearchResult } from "@/lib/types";
+import type { SearchPartner, SearchResult } from "@/lib/types";
+import PartnerSummaryModal from "./PartnerSummaryModal";
 import { tr } from "@/lib/labels";
 
 // 매칭 스니펫이 길면 잘라 표시.
@@ -18,6 +19,9 @@ export default function GlobalSearch() {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  // 이름이 맞은 회사(고객·거래선·메이커) — 결과 맨 위. 누르면 그 회사 한눈 요약 창.
+  const [partners, setPartners] = useState<SearchPartner[]>([]);
+  const [summary, setSummary] = useState<SearchPartner | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(0);
@@ -32,6 +36,7 @@ export default function GlobalSearch() {
     if (term.length < 2) {
       reqSeq.current += 1; // 진행 중이던 응답도 무효화
       setResults([]);
+      setPartners([]);
       setOpen(false);
       setBusy(false);
       return;
@@ -43,11 +48,15 @@ export default function GlobalSearch() {
         .then((d) => {
           if (seq !== reqSeq.current) return; // 더 최신 검색이 있으면 이 응답은 버린다
           setResults(d.results);
+          setPartners(d.partners ?? []);
           setActive(0);
           setOpen(true);
         })
         .catch(() => {
-          if (seq === reqSeq.current) setResults([]);
+          if (seq === reqSeq.current) {
+            setResults([]);
+            setPartners([]);
+          }
         })
         .finally(() => {
           if (seq === reqSeq.current) setBusy(false);
@@ -83,7 +92,16 @@ export default function GlobalSearch() {
     setOpen(false);
     setQ("");
     setResults([]);
+    setPartners([]);
   }, []);
+
+  const openSummary = useCallback(
+    (p: SearchPartner) => {
+      dismiss();
+      setSummary(p);
+    },
+    [dismiss]
+  );
 
   const go = useCallback(
     (r: SearchResult) => {
@@ -111,16 +129,21 @@ export default function GlobalSearch() {
       inputRef.current?.blur();
       return;
     }
-    if (!open || results.length === 0) return;
+    const total = partners.length + results.length;
+    if (!open || total === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, results.length - 1));
+      setActive((a) => Math.min(a + 1, total - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive((a) => Math.max(a - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const r = results[active];
+      if (active < partners.length) {
+        openSummary(partners[active]);
+        return;
+      }
+      const r = results[active - partners.length];
       if (!r) return;
       // Shift+Enter → 개요. 손을 키보드에서 떼지 않고 읽기 전용 화면으로 갈 수 있게.
       if (e.shiftKey) goOverview(r);
@@ -158,19 +181,43 @@ export default function GlobalSearch() {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onFocus={() => {
-          if (results.length) setOpen(true);
+          if (results.length || partners.length) setOpen(true);
         }}
         onKeyDown={onKeyDown}
         aria-label="Global search"
       />
       {open ? (
         <div className="gsearch-panel">
-          {busy && results.length === 0 ? (
+          {partners.length ? (
+            <>
+              <div className="gsearch-group">Companies — open summary</div>
+              {partners.map((p, i) => (
+                <div
+                  key={`${p.kind}-${p.name}`}
+                  className={`gsearch-item${i === active ? " on" : ""}`}
+                  onMouseEnter={() => setActive(i)}
+                >
+                  <button type="button" className="gsearch-item-go" onClick={() => openSummary(p)}>
+                    <div className="gsearch-item-main">
+                      <span className={`gsearch-kind gsearch-kind--${p.kind}`}>{p.kind}</span>
+                      <span className="gsearch-cust">{p.name}</span>
+                      {p.country ? <span className="gsearch-vessel">· {p.country}</span> : null}
+                      {p.records > 1 ? <span className="gsearch-title">{p.records} contacts</span> : null}
+                    </div>
+                  </button>
+                </div>
+              ))}
+              {results.length ? <div className="gsearch-group">Projects</div> : null}
+            </>
+          ) : null}
+          {busy && results.length === 0 && partners.length === 0 ? (
             <div className="gsearch-empty">Searching…</div>
           ) : results.length === 0 ? (
-            <div className="gsearch-empty">No matches for “{q.trim()}”.</div>
+            partners.length ? null : <div className="gsearch-empty">No matches for “{q.trim()}”.</div>
           ) : (
-            results.map((r, i) => (
+            results.map((r, j) => {
+              const i = j + partners.length;
+              return (
               /* 결과 한 줄에 문이 둘 — 본문은 그 단계 편집 화면으로(기존 동작), ⤢ 는 읽기
                  전용 개요로. 개요 링크를 본문 버튼 안에 넣으면 버튼 중첩이라 못 넣는다. */
               <div
@@ -204,10 +251,12 @@ export default function GlobalSearch() {
                   ⤢
                 </Link>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : null}
+      {summary ? <PartnerSummaryModal kind={summary.kind} name={summary.name} onClose={() => setSummary(null)} /> : null}
     </div>
   );
 }

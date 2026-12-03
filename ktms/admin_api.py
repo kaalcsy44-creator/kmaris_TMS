@@ -29,4 +29,5 @@ from routers import (  # noqa: F401  (import side effect: registers routes)
     carry_over,
     payees,
     expenses,
+    partner_summary,
 )
