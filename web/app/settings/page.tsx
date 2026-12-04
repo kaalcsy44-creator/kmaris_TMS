@@ -1162,12 +1162,12 @@ const EMPTY_MAKER: SettingsMaker = {
  * 그 id 를 들고 있으므로, 고르는 자리는 회사 단위로 모아 보여 주고(useMakerCompanies)
  * 담당자 줄을 지울 때는 서버가 남은 줄로 그 참조를 옮긴다(delete_maker).
  */
-export function MakersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
+export function MakersTab({ newFlow, openCompany }: { newFlow?: PartnerNewFlow; openCompany?: string } = {}) {
   const catText = useCategoryText();
   const catNames = useCategoryNames();
   const [company, setCompany] = useState<CompanyNavCtx<SettingsMaker> | null>(null);
   // ?company=<회사명> — 목록이 처음 불려 오면 그 회사 창을 연다(Network 탭 등에서 옴).
-  const deepCompany = useRef(useSearchParams().get("company") ?? "");
+  const deepCompany = useRef(firstNonEmpty(openCompany, useSearchParams().get("company")));
   const [reloadKey, setReloadKey] = useState(0);
   // 마지막으로 저장한 회사명 — 새 목록에서 열려 있는 창의 회사를 되찾는 열쇠다.
   // 이름째 바꿔 저장하면 창이 든 사진의 이름은 이미 옛것이라 그것으로는 못 찾는다.
@@ -1221,6 +1221,7 @@ export function MakersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
     ) : null}
     <MasterSection<SettingsMaker>
       newFlow={newFlow}
+      hideSearch
       title="Maker"
       empty={EMPTY_MAKER}
       reloadKey={reloadKey}
@@ -1420,14 +1421,14 @@ export function MakersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
   );
 }
 
-export function CustomersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
+export function CustomersTab({ newFlow, openCompany }: { newFlow?: PartnerNewFlow; openCompany?: string } = {}) {
   // 회사 공통정보 편집 대상 그룹(같은 회사명의 담당자 레코드들). null = 닫힘.
   // 회사 목록 전체와 지금 보고 있는 자리 — 창 안에서 옆 회사로 건너뛰려면 이웃을 알아야 한다.
   const [company, setCompany] = useState<
     CompanyNavCtx<SettingsCustomer> | null
   >(null);
   // ?company=<회사명> — 목록이 처음 불려 오면 그 회사 창을 연다(Network 탭 등에서 옴).
-  const deepCompany = useRef(useSearchParams().get("company") ?? "");
+  const deepCompany = useRef(firstNonEmpty(openCompany, useSearchParams().get("company")));
   const [reloadKey, setReloadKey] = useState(0);
   // 마지막으로 저장한 회사명 — 새 목록에서 열려 있는 창의 회사를 되찾는 열쇠다.
   // 이름째 바꿔 저장하면 창이 든 사진의 이름은 이미 옛것이라 그것으로는 못 찾는다.
@@ -1516,6 +1517,7 @@ export function CustomersTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
     ) : null}
     <MasterSection<SettingsCustomer>
       newFlow={newFlow}
+      hideSearch
       title="Customer"
       empty={EMPTY_CUSTOMER}
       reloadKey={reloadKey}
@@ -1904,6 +1906,12 @@ function contactValues(multi: string[] | undefined, flat: string | undefined): s
  *
  *  남겨 두면 탭을 바꿀 때마다 명부 화면이 새로 그려지며 주소를 다시 읽어, 이미 닫은
  *  회사 창이 저절로 또 열린다(Agency·Maker 배지로 건너온 뒤 Vendor ↔ Maker 를 오갈 때). */
+/** 통합 검색에서 고른 회사(prop)가 주소의 ?company= 보다 먼저. 둘 다 없으면 빈 값. */
+function firstNonEmpty(...vals: (string | null | undefined)[]): string {
+  for (const v of vals) if (v && v.trim()) return v;
+  return "";
+}
+
 function dropCompanyParam() {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("company")) return;
@@ -3520,7 +3528,7 @@ const EMPTY_VENDOR: SettingsVendor = {
   addresses: [], emails: [], phones: [], regions: [], category_ids: [], maker_ids: [],
 };
 
-export function VendorsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
+export function VendorsTab({ newFlow, openCompany }: { newFlow?: PartnerNewFlow; openCompany?: string } = {}) {
   const catText = useCategoryText();
   const makerText = useMakerText();
   const makerNames = useMakerNames();
@@ -3529,7 +3537,7 @@ export function VendorsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
     CompanyNavCtx<SettingsVendor> | null
   >(null);
   // ?company=<회사명> — 목록이 처음 불려 오면 그 회사의 Company info 창을 연다(한 번만).
-  const deepCompany = useRef(useSearchParams().get("company") ?? "");
+  const deepCompany = useRef(firstNonEmpty(openCompany, useSearchParams().get("company")));
   const [reloadKey, setReloadKey] = useState(0);
   // 마지막으로 저장한 회사명 — 새 목록에서 열려 있는 창의 회사를 되찾는 열쇠다.
   // 이름째 바꿔 저장하면 창이 든 사진의 이름은 이미 옛것이라 그것으로는 못 찾는다.
@@ -3600,6 +3608,7 @@ export function VendorsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
     ) : null}
     <MasterSection<SettingsVendor>
       newFlow={newFlow}
+      hideSearch
       title="Vendor"
       empty={EMPTY_VENDOR}
       reloadKey={reloadKey}
@@ -6488,6 +6497,7 @@ function MasterSection<T extends { id: number }>({
   rowDetail,
   scope,
   newFlow,
+  hideSearch,
 }: {
   title: string;
   empty: T;
@@ -6617,6 +6627,8 @@ function MasterSection<T extends { id: number }>({
   scope?: { render: (rows: T[]) => ReactNode; test: (row: T) => boolean };
   /** 우하단 통합 등록이 건넨 요청(PartnerNewFlow 주석 참고). 주면 도구줄 + New 는 감춘다. */
   newFlow?: PartnerNewFlow;
+  /** 도구줄 검색칸을 감춘다 — Partners 화면은 세 명부를 한 번에 찾는 칸을 탭 줄에 둔다. */
+  hideSearch?: boolean;
 }) {
   const NEW_ID = -1; // editId 센티넬: 신규 등록 편집기
   const [rows, setRows] = useState<T[]>([]);
@@ -7318,12 +7330,14 @@ Every contact of ${names.length === 1 ? "this company" : "these companies"} is r
           <span className="ms-count">{countText(filtered.length, scoped.length)}</span>
         ) : null}
         {toolbarExtra}
-        <input
-          className="ms-search"
-          placeholder="🔍 Search…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        {hideSearch ? <span className="ms-search-gap" /> : (
+          <input
+            className="ms-search"
+            placeholder="🔍 Search…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        )}
         {group && !group.flat && groups.length > 0 ? (
           <button
             className="btn"

@@ -23630,3 +23630,26 @@ table.perm-matrix th.perm-role .perm-acct-add {
 /* 고객 P/O 순번(lib/orderSeq.ts) — P/O 가 여러 건인 딜의 칩 앞 "P-080-2". */
 .po-seq { margin-right: 6px; font-size: 11px; font-weight: 700; color: #6b7891; }
 .po-seq:empty { display: none; }
+
+/* Partners 통합 검색(PartnerSearchResults) — 탭 줄 오른쪽 검색칸 + 세 명부 묶음 결과 */
+.ms-search-gap { flex: 1; }
+.page-tabs .psr-box { margin-left: auto; position: relative; display: flex; align-items: center; padding: 4px 0; }
+.page-tabs .psr-input { max-width: none; width: 320px; margin-left: 0; padding-right: 28px; }
+.page-tabs .psr-box .psr-clear {
+  position: absolute; right: 6px; padding: 0 4px; border: 0; background: transparent;
+  font-size: 16px; line-height: 1; color: #8a97ad; cursor: pointer;
+}
+.page-tabs .psr-box .psr-clear:hover { color: var(--navy); }
+.psr { display: flex; flex-direction: column; min-height: 0; }
+.psr-scroll { overflow: auto; min-height: 0; flex: 1; }
+.psr-table { width: 100%; }
+.psr-table th { position: sticky; top: 0; background: #f7f9fc; z-index: 1; }
+.psr-row { cursor: pointer; }
+.psr-row:hover td { background: #f5f9ff; }
+.psr-kind {
+  border: 1px solid #c9d6ea; background: #f3f7fd; color: #27467a; border-radius: 10px;
+  padding: 1px 9px; margin-right: 4px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.psr-kind.vendors { background: #f2faf4; border-color: #bfe0c8; color: #24623a; }
+.psr-kind.makers { background: #fbf6ee; border-color: #e7d3b0; color: #7a5520; }
+.psr-kind:hover { text-decoration: underline; }
