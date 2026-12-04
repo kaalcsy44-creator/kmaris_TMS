@@ -2829,7 +2829,7 @@ export type VendorTagSuggestionRow = {
 
 export type NotificationItem = {
   id: string;
-  type: "deal" | "receivable" | "payable" | "vendor_tag";
+  type: "deal" | "receivable" | "payable" | "vendor_tag" | "task";
   level: "urgent" | "warn" | "info";
   title: string;
   detail: string;

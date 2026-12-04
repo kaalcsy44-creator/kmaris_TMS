@@ -50,13 +50,14 @@ const TYPE_LABEL: Record<NotificationItem["type"], string> = {
   receivable: "Receivable",
   payable: "Payable",
   vendor_tag: "Vendor",
+  task: "Task",
 };
 
 function inFilter(i: NotificationItem, f: Filter): boolean {
   if (f === "all") return true;
   if (f === "deal") return i.type === "deal";
   if (f === "vendor") return i.type === "vendor_tag";
-  return i.type === "receivable" || i.type === "payable";
+  return i.type === "receivable" || i.type === "payable" || i.type === "task";
 }
 
 export default function NotificationBell() {

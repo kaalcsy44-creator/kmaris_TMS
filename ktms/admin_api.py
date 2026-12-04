@@ -19,6 +19,7 @@ from routers import (  # noqa: F401  (import side effect: registers routes)
     ap,
     claims,
     finance,
+    finance_tasks,
     mail,
     marketing,
     settings,

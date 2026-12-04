@@ -3743,3 +3743,78 @@ export function expensesFromTrip(eventId: number): Promise<{
 }> {
   return post(`/api/admin/expenses/from-trip/${eventId}`, {});
 }
+
+// ── Finance 캘린더 할 일(금액 없는 기한 — 세무 신고·세무사 자료 전달 등) ─────────────
+export type FinanceTask = {
+  id: number;
+  title: string;
+  category: string;
+  assignee: string;
+  due_date: string;
+  recurrence: "none" | "monthly" | "quarterly" | "yearly";
+  recur_until: string;
+  remind_days: number;
+  done: boolean;
+  done_on: string;
+  notes: string;
+  preset: string;
+  owner: string;
+};
+export type FinanceTaskSave = {
+  title: string;
+  category: string;
+  assignee: string;
+  due_date: string;
+  recurrence: FinanceTask["recurrence"];
+  recur_until: string;
+  remind_days: number;
+  notes: string;
+};
+export type FinanceTaskOccurrence = {
+  task_id: number;
+  date: string;
+  title: string;
+  category: string;
+  assignee: string;
+  recurrence: FinanceTask["recurrence"];
+  done: boolean;
+  done_on: string;
+  overdue: boolean;
+  notes: string;
+};
+export type FinanceTaskPreset = {
+  key: string;
+  title: string;
+  category: string;
+  recurrence: FinanceTask["recurrence"];
+  day: number;
+  months: number[];
+  first_due: string;
+  default: boolean;
+  notes: string;
+  added: boolean;
+};
+export function fetchFinanceTasks(): Promise<{ rows: FinanceTask[]; categories: string[] }> {
+  return get("/api/admin/finance/tasks");
+}
+export function fetchFinanceTaskOccurrences(start: string, end: string): Promise<{ rows: FinanceTaskOccurrence[] }> {
+  return get(`/api/admin/finance/tasks/occurrences?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+}
+export function createFinanceTask(body: FinanceTaskSave): Promise<{ ok: boolean; id: number }> {
+  return post("/api/admin/finance/tasks", body);
+}
+export function updateFinanceTask(id: number, body: FinanceTaskSave): Promise<{ ok: boolean; id: number }> {
+  return put(`/api/admin/finance/tasks/${id}`, body);
+}
+export function deleteFinanceTask(id: number): Promise<{ ok: boolean }> {
+  return del(`/api/admin/finance/tasks/${id}`);
+}
+export function markFinanceTask(id: number, done: boolean, occurrence?: string, doneOn?: string): Promise<{ ok: boolean }> {
+  return post(`/api/admin/finance/tasks/${id}/done`, { done, occurrence: occurrence ?? null, done_on: doneOn ?? null });
+}
+export function fetchFinanceTaskPresets(): Promise<{ rows: FinanceTaskPreset[] }> {
+  return get("/api/admin/finance/tasks/presets");
+}
+export function addFinanceTaskPresets(keys: string[]): Promise<{ ok: boolean; added: number }> {
+  return post("/api/admin/finance/tasks/presets", { keys });
+}

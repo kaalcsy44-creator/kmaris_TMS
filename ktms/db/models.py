@@ -1181,6 +1181,31 @@ class FinanceIncome(Base):
     created_at   = Column(DateTime, default=datetime.utcnow)
 
 
+class FinanceTask(Base):
+    """Finance 캘린더의 할 일 — 금액 없는 기한(세무 신고, 세무사 자료 전달 등).
+
+    반복 규칙(due_date·recurrence·recur_until)은 지급대장과 같아 _finance_occurrences 로
+    회차를 펼친다. 회차별 완료는 done_dates(완료한 회차일)와 done_map({회차일: 실제 완료일}),
+    일회성은 done/done_on 으로 관리한다. 알림은 remind_days 일 전부터 상단 종에 뜬다."""
+    __tablename__ = "finance_tasks"
+    id           = Column(Integer, primary_key=True)
+    title        = Column(String(200))
+    category     = Column(String(40))    # Tax / Accounting / Payroll / Other
+    assignee     = Column(String(120))   # 누가 하는가(자유 입력 — 세무사·담당자 이름)
+    due_date     = Column(String(10))    # 기한 YYYY-MM-DD (반복이면 최초 회차일)
+    recurrence   = Column(String(10), default="none")  # none/monthly/quarterly/yearly
+    recur_until  = Column(String(10))
+    remind_days  = Column(Integer, default=3)
+    done         = Column(Boolean, default=False)     # 일회성 완료
+    done_on      = Column(String(10))                 # 일회성 실제 완료일
+    done_dates   = Column(JSON, default=list)         # 반복: 완료한 회차일
+    done_map     = Column(JSON, default=dict)         # 반복: {회차일: 실제 완료일}
+    notes        = Column(Text)
+    preset       = Column(String(40))    # 세무 기본 세트에서 만든 항목의 열쇠(중복 등록 방지)
+    owner_id     = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at   = Column(DateTime, default=datetime.utcnow)
+
+
 class FinanceTransfer(Base):
     """환전(계좌 간 통화 이동) — 외화 계좌에서 팔고 원화 계좌로 받는 것 같은 회사 안의 이동.
 

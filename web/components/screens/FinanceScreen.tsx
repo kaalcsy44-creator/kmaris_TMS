@@ -77,6 +77,8 @@ import { amountInputValue, parseAmountInput } from "@/components/common/itemTabl
 import FinanceDaybook from "@/components/screens/FinanceDaybook";
 import { BalanceAnchorModal, TransferForm, TransfersPanel } from "@/components/screens/FinanceTransfers";
 import FinanceProfitTab from "@/components/screens/FinanceProfit";
+import { TaskChip, TaskModal, TaxPresetsModal } from "@/components/screens/FinanceTasks";
+import { fetchFinanceTaskOccurrences, type FinanceTaskOccurrence } from "@/lib/api";
 import {
   CATEGORY_LABEL,
   INCOME_CATEGORY_LABEL,
@@ -3502,6 +3504,10 @@ const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function CalendarTab() {
   const [month, setMonth] = useState(() => {
+    // ?month=YYYY-MM — 알림(할 일)에서 건너오면 그 달을 연다.
+    const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("month") : null;
+    const hit = q && /^(\d{4})-(\d{2})$/.exec(q);
+    if (hit) return { y: Number(hit[1]), m: Number(hit[2]) - 1 };
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth() }; // m: 0-11
   });
@@ -3510,6 +3516,36 @@ function CalendarTab() {
   const grid = useMemo(() => buildMonthGrid(month.y, month.m), [month]);
   const rangeKey = `finance:calendar:${grid.start}:${grid.end}`;
   const { data, error, refresh } = useCachedData(rangeKey, () => fetchFinanceCalendar(grid.start, grid.end));
+  // 할 일(금액 없는 기한) — 입출금과 따로 받아 칸 맨 위에 세운다.
+  const taskKey = `finance:tasks:${grid.start}:${grid.end}`;
+  const { data: taskData, refresh: refreshTasks } = useCachedData(taskKey, () =>
+    fetchFinanceTaskOccurrences(grid.start, grid.end)
+  );
+  const tasksByDate = useMemo(() => {
+    const map = new Map<string, FinanceTaskOccurrence[]>();
+    for (const t of taskData?.rows ?? []) {
+      const arr = map.get(t.date) ?? [];
+      arr.push(t);
+      map.set(t.date, arr);
+    }
+    return map;
+  }, [taskData]);
+  const [taskOpen, setTaskOpen] = useState<{ id?: number; occ?: FinanceTaskOccurrence; date?: string } | null>(null);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const canAddTask = can("finance", "create");
+  const reloadTasks = () => {
+    invalidateCache("finance:tasks:");
+    refreshTasks();
+  };
+  const taskChips = (iso: string) =>
+    (tasksByDate.get(iso) ?? []).map((t) => (
+      <TaskChip
+        key={`t${t.task_id}`}
+        t={t}
+        onOpen={(o) => setTaskOpen({ id: o.task_id, occ: o })}
+        onChanged={reloadTasks}
+      />
+    ));
 
   const byDate = useMemo(() => {
     const map = new Map<string, FinanceCalendarEvent[]>();
@@ -3594,8 +3630,8 @@ function CalendarTab() {
   // 좁은 화면용 — 7칸 표는 한 칸이 손가락보다 좁아 제목도 금액도 남지 않는다.
   // 이 달에 실제로 돈이 오가는 날만 골라 날짜별 목록으로 세운다(단추는 표와 동일).
   const agendaDays = grid.days
-    .filter((day) => day.inMonth && (byDate.get(day.iso)?.length ?? 0) > 0)
-    .map((day) => ({ ...day, events: byDate.get(day.iso)! }));
+    .filter((day) => day.inMonth && ((byDate.get(day.iso)?.length ?? 0) > 0 || (tasksByDate.get(day.iso)?.length ?? 0) > 0))
+    .map((day) => ({ ...day, events: byDate.get(day.iso) ?? [] }));
 
   return (
     <div className="panel">
@@ -3608,6 +3644,16 @@ function CalendarTab() {
             disabled={month.y === new Date().getFullYear() && month.m === new Date().getMonth()}
             onClick={() => setMonth(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })}
           >Today</button>
+          {canAddTask ? (
+            <>
+              <button className="btn sm" onClick={() => setTaskOpen({})} title="Add a deadline without money — a filing, a hand-over to the tax accountant…">
+                + Task
+              </button>
+              <button className="btn sm" onClick={() => setPresetsOpen(true)} title="Add the usual Korean tax deadlines in one go">
+                Tax presets
+              </button>
+            </>
+          ) : null}
         </div>
         <div className="fin-cal-nav">
           <button className="btn sm fin-cal-arrow" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
@@ -3622,6 +3668,7 @@ function CalendarTab() {
         <div className="fin-legend fin-cal-legend">
           <span className="fin-legend-item"><span className="fin-dot fin-dot--rec" /> Money in — sales (AR) · other income</span>
           <span className="fin-legend-item"><span className="fin-dot fin-dot--pay" /> Money out — vendor bills (AP) · other costs</span>
+          <span className="fin-legend-item"><span className="fin-dot fin-dot--task" /> Task — deadlines without money</span>
         </div>
       </div>
       {error && !data ? <div className="state error">API error: {error.message}</div> : null}
@@ -3653,6 +3700,7 @@ function CalendarTab() {
             <div key={day.iso} className={`fin-cal-cell${day.iso === todayStr() ? " today" : ""}`}>
               <div className="fin-cal-date">{day.d}</div>
               <div className="fin-cal-events">
+                {taskChips(day.iso)}
                 {events.map((e, i) => eventButton(e, i))}
               </div>
             </div>
@@ -3670,14 +3718,27 @@ function CalendarTab() {
                 <span className="fin-cal-agenda-dow">{DOW_SHORT[new Date(`${day.iso}T00:00:00`).getDay()]}</span>
                 <span className="fin-cal-agenda-num">{day.d}</span>
               </div>
-              <div className="fin-cal-agenda-events">{day.events.map((e, i) => eventButton(e, i))}</div>
+              <div className="fin-cal-agenda-events">
+                {taskChips(day.iso)}
+                {day.events.map((e, i) => eventButton(e, i))}
+              </div>
             </div>
           ))
         )}
       </div>
       <p className="hint-inline" style={{ display: "block", marginTop: 8 }}>
-        Colour is the direction of the money — blue comes in, amber goes out — dark text is money still to move, faded text is money that has already moved (✓ marks the day it really moved), and an item with a red bar on its left is a scheduled date now overdue. A struck-through line with no background is the scheduled date of money that has since moved. Every item sits on its scheduled date until it settles, then it also appears on the day the money actually moved, as its own line even when that is the same day — the scheduled entry is struck through and the ✓ entry is the real date. Click any item to see its details and the bank account the money goes to (for money coming in, our own account). Your own costs are marked paid from that window — you enter the date it was really paid, which may differ from the scheduled date (recurring items settle one occurrence at a time). Customer invoices (AR) and vendor bills (AP) are managed from the project stages instead — both on stage 10, the Receivable tab for collections and the Payable tab for vendor payments.
+        Colour is the direction of the money — blue comes in, amber goes out — dark text is money still to move, faded text is money that has already moved (✓ marks the day it really moved), and an item with a red bar on its left is a scheduled date now overdue. A struck-through line with no background is the scheduled date of money that has since moved. Every item sits on its scheduled date until it settles, then it also appears on the day the money actually moved, as its own line even when that is the same day — the scheduled entry is struck through and the ✓ entry is the real date. Click any item to see its details and the bank account the money goes to (for money coming in, our own account). Your own costs are marked paid from that window — you enter the date it was really paid, which may differ from the scheduled date (recurring items settle one occurrence at a time). Customer invoices (AR) and vendor bills (AP) are managed from the project stages instead — both on stage 10, the Receivable tab for collections and the Payable tab for vendor payments. Green items at the top of a day are tasks — deadlines with no money attached (a tax filing, papers to the tax accountant). Tick one to mark that date done; repeating tasks come back on their next date. The bell reminds you a few days ahead.
       </p>
+      {taskOpen ? (
+        <TaskModal
+          taskId={taskOpen.id}
+          occ={taskOpen.occ}
+          defaultDate={taskOpen.date}
+          onClose={() => setTaskOpen(null)}
+          onSaved={reloadTasks}
+        />
+      ) : null}
+      {presetsOpen ? <TaxPresetsModal onClose={() => setPresetsOpen(false)} onSaved={reloadTasks} /> : null}
       {requestOpen && picked.size ? (
         <PaymentRequestModal events={Array.from(picked.values())} onClose={() => setRequestOpen(false)} />
       ) : null}

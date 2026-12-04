@@ -392,6 +392,8 @@ def notifications(mine: int = 1, user: dict = Depends(get_current_user)):
         s = get_session()
         try:
             items += _finance_alerts(s, today)
+            from routers.finance_tasks import finance_task_alerts
+            items += finance_task_alerts(s, today)
         finally:
             s.close()
     if _can(role, "settings", "view"):
