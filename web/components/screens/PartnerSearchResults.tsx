@@ -84,16 +84,18 @@ export default function PartnerSearchResults({
 }) {
   const [data, setData] = useState<Record<PartnerKind, Row[]> | null>(null);
   const [err, setErr] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setErr("");
     loadAll()
       .then((d) => live && setData(d))
       .catch((e) => live && setErr(e instanceof Error ? e.message : "Load failed"));
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
   const hits = useMemo<Hit[]>(() => {
     if (!data) return [];
@@ -131,7 +133,15 @@ export default function PartnerSearchResults({
       .sort((a, b) => b.nameHit - a.nameHit || a.name.localeCompare(b.name));
   }, [data, query]);
 
-  if (err) return <div className="panel"><div className="action-err">{err}</div></div>;
+  if (err)
+    return (
+      <div className="panel">
+        <span className="action-err">Could not load partners — {err}</span>{" "}
+        <button type="button" className="btn sm" onClick={() => setAttempt((n) => n + 1)}>
+          Retry
+        </button>
+      </div>
+    );
   if (!data) return <div className="panel"><div className="state">Searching all partners…</div></div>;
 
   const byKind = KINDS.map((k) => [k, hits.filter((h) => h.kinds[k]).length] as const);
