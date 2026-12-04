@@ -217,6 +217,19 @@ def next_quotation_no_endpoint(rfq_id: int | None = None):
         out = {"qtn_no": auto}
         if rfq_id:
             out["suggestions"] = _revised_qtn_suggestions(s, rfq_id, auto)
+            # 이 딜에 이미 낸 견적 — 새 번호를 정할 때 옆에 보이고, 그중 하나를 골라
+            # 내용을 그대로 옮겨 재견적(할인만 바꿔 다시 내는 일)을 시작할 수 있게.
+            rows = (s.query(Quotation).filter(Quotation.rfq_id == rfq_id)
+                    .order_by(Quotation.id.desc()).all())
+            out["existing"] = [{
+                "id": q.id,
+                "qtn_no": q.qtn_no or "",
+                "sent": (q.sent_at or q.sent_date or q.date or "")[:10],
+                "currency": q.currency or "USD",
+                "amount": round(_quotation_total(q.items or [], getattr(q, "discount_pct", 0) or 0), 2),
+                "discount_pct": float(getattr(q, "discount_pct", 0) or 0),
+                "status": _enum_val(q.status) if q.status else "",
+            } for q in rows]
         return out
     finally:
         s.close()

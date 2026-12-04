@@ -659,11 +659,22 @@ export function fetchNextRfqNo(): Promise<{ rfq_no: string }> {
   return get(`/api/admin/rfq/next-no?_=${Date.now()}`);
 }
 
+/** 이 딜에 이미 낸 견적 한 장 — 새 견적 번호 칸 아래에 서고, 골라서 재견적을 시작한다. */
+export type ExistingQuote = {
+  id: number;
+  qtn_no: string;
+  sent: string;
+  currency: string;
+  amount: number;
+  discount_pct: number;
+  status: string;
+};
+
 // 자동채번 미리보기 — 다음에 생성될 Quotation No.(KMS-QUO-yymm-nnn, 할당하지 않음).
 // rfqId 를 주면 이 딜의 기존 견적 개정 번호 추천(suggestions)도 함께 온다.
 export function fetchNextQuotationNo(
   rfqId?: number
-): Promise<{ qtn_no: string; suggestions?: { qtn_no: string; note: string }[] }> {
+): Promise<{ qtn_no: string; suggestions?: { qtn_no: string; note: string }[]; existing?: ExistingQuote[] }> {
   return get(`/api/admin/quotation/next-no?${rfqId ? `rfq_id=${rfqId}&` : ""}_=${Date.now()}`);
 }
 

@@ -12,6 +12,7 @@ import {
   assignRfqNo,
   fetchNextRfqNo,
   fetchNextQuotationNo,
+  type ExistingQuote,
   previewVendorRfq,
   sendVendorRfq,
   vendorRfqXlsxUrl,
@@ -5924,6 +5925,9 @@ function CustomerQuoteAction({
   const [qtnNo, setQtnNo] = useState("");
   const [autoNo, setAutoNo] = useState(""); // 자동채번 미리보기(다음 KMS-QUO 번호)
   const [noSuggest, setNoSuggest] = useState<{ qtn_no: string; note: string }[]>([]);
+  // 이 딜에 이미 낸 견적들 — 번호 칸 아래에 보이고, 골라서 재견적(내용 복사)을 시작한다.
+  const [existingQuotes, setExistingQuotes] = useState<ExistingQuote[]>([]);
+  const [revisedFrom, setRevisedFrom] = useState<string>("");
   const [currency, setCurrency] = useState(DEFAULT_SALE_CURRENCY);
   const [costCurrency, setCostCurrency] = useState(DEFAULT_COST_CURRENCY);
   const [roundDigits, setRoundDigits] = useState<number>(DEFAULT_ROUND_DIGITS);
@@ -5976,12 +5980,47 @@ function CustomerQuoteAction({
   const [err, setErr] = useState<string | null>(null);
   const sync = useSourceSync(items, vendorQuotes, setItems, setMsg, setErr);
 
+  /** 기존 견적의 개정 번호 — 서버 추천("… revised", 이미 있으면 "revised 2")을 먼저 쓴다. */
+  function revisedNoOf(no: string): string {
+    const hit = noSuggest.find((x) => x.note === `revision of ${no}`);
+    return hit ? hit.qtn_no : `${no.replace(/\s*(?:revised|rev\.?)\s*\d*\s*$/i, "")} revised`;
+  }
+  // 재견적 — 고른 견적의 품목·가격 설정·조건을 그대로 옮기고 번호를 개정 번호로. 발송일과
+  // 유효기간은 오늘 기준으로 새로 잡는다(옛 견적의 기한을 물려받으면 이미 지난 날짜일 수 있다).
+  async function reviseFrom(q: ExistingQuote) {
+    if (items.some((it) => Number(it.cost_price || 0) > 0 || Number(it.unit_price || 0) > 0)
+        && !confirm(`Replace the lines and pricing below with ${q.qtn_no || "that quotation"}?`)) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const data = await fetchCustomerQuotationDetail(q.id);
+      setCurrency(data.currency || DEFAULT_SALE_CURRENCY);
+      setCostCurrency(data.cost_currency || data.currency || DEFAULT_COST_CURRENCY);
+      setRoundDigits(typeof data.round_digits === "number" ? data.round_digits : DEFAULT_ROUND_DIGITS);
+      setDefaultMargin(typeof data.margin_pct === "number" ? data.margin_pct : itemsMargin(data.items) ?? DEFAULT_MARGIN_PCT);
+      setDiscountPct(Number(data.discount_pct || 0));
+      setFxRate(typeof data.fx_rate === "number" ? data.fx_rate : null);
+      setFxMode(typeof data.fx_rate === "number" ? "manual" : "auto");
+      setCrossFx(readCrossFx(data.terms));
+      setTerms(withDefaultTerms(data.terms || {}));
+      setItems(data.items || []);
+      setQtnNo(revisedNoOf(q.qtn_no));
+      setRevisedFrom(q.qtn_no);
+      setMsg(`Copied ${q.qtn_no} — change the discount (or anything else) and save as ${revisedNoOf(q.qtn_no)}.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not load that quotation");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // 자동채번 미리보기(다음 Quotation No.) 로드.
   useEffect(() => {
     fetchNextQuotationNo(rfqId || undefined)
       .then((r) => {
         setAutoNo(r.qtn_no);
         setNoSuggest(r.suggestions ?? []);
+        setExistingQuotes(r.existing ?? []);
         setQtnNo((cur) => cur || r.qtn_no);
       })
       .catch(() => setAutoNo(""));
@@ -6228,6 +6267,41 @@ function CustomerQuoteAction({
         </div>
         <ValidUntilField sentAt={sentAt} value={validUntil} onChange={setValidUntil} />
       </div>
+      {existingQuotes.length ? (
+        <div className="qtn-existing">
+          <span className="qtn-existing-t">Earlier quotations in this project</span>
+          {existingQuotes.map((q) => (
+            <span key={q.id} className={`qtn-existing-chip${revisedFrom === q.qtn_no ? " on" : ""}`}>
+              <b>{q.qtn_no || `#${q.id}`}</b>
+              <span className="qtn-existing-meta">
+                {[q.sent, `${q.currency} ${q.amount.toLocaleString()}`, q.discount_pct ? `−${q.discount_pct}%` : ""]
+                  .filter(Boolean).join(" · ")}
+              </span>
+              {q.qtn_no ? (
+                <>
+                  <button
+                    type="button"
+                    className="qtn-existing-btn"
+                    disabled={busy}
+                    onClick={() => reviseFrom(q)}
+                    title={`Copy its lines, pricing and terms into this new quotation, numbered ${revisedNoOf(q.qtn_no)}`}
+                  >
+                    Revise
+                  </button>
+                  <button
+                    type="button"
+                    className="qtn-existing-btn ghost"
+                    onClick={() => setQtnNo(revisedNoOf(q.qtn_no))}
+                    title={`Only set the number to ${revisedNoOf(q.qtn_no)} — keep the lines below`}
+                  >
+                    No. only
+                  </button>
+                </>
+              ) : null}
+            </span>
+          ))}
+        </div>
+      ) : null}
       </div>
 
       {/* 가격 설정 — 아래 Item list 단가 계산에 직접 반영되므로 표에 붙인 밴드로 둔다. */}
