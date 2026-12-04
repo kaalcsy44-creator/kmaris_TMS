@@ -824,6 +824,8 @@ export type CustomerQuoteItem = {
    *  환산 전 값이다. 문서의 원가 통화를 바꾸면 이 값에서 다시 환산한다. */
   src_currency?: string;
   src_cost?: number | null;
+  /** 출처 벤더 견적의 총액 할인율(%)을 이 줄 원가에 반영했으면 그 값 — src_cost·cost_price 는 할인 후. */
+  src_discount_pct?: number | null;
 };
 
 // ── 라인 소싱 보드 · 라인별 채택(2·3단계) ────────────────────────────────────
@@ -847,6 +849,8 @@ export type LineCell = {
   qty?: number;
   vendor_quote_id?: number;
   vendor_quote_no?: string;
+  /** 그 견적의 총액 할인율(%). unit_cost 는 할인 전이다. */
+  discount_pct?: number;
   /** 벤더가 이 줄을 여러 부품으로 쪼개 견적한 세트면 그 줄 수(단가는 세트 합 ÷ 수량). */
   kit_lines?: number;
   /** 벤더가 이 줄에 낸 대안들. 있으면 unit_cost 는 그중 최저가다. */
@@ -965,6 +969,8 @@ export type AwardedItem = {
   applied_to: number | null;
   vendor_id: number;
   vendor: string;
+  /** 그 견적의 총액 할인율(%) — cost_price 는 할인 전. */
+  discount_pct?: number;
   vendor_quote_id: number;
   vendor_quote_no: string;
 };

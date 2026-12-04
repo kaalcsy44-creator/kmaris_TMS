@@ -3140,6 +3140,14 @@ function CustomerQuoteDetailModal({
     setErr(null);
     setMsg(gone ? `Removed ${gone.lines} line(s) loaded from ${gone.vendor} (${gone.vq_no || "—"}).` : null);
   }
+  // 3단계 받은 견적의 총액 할인을 이미 실린 줄의 원가에 입힌다(마진 유지, 단가만 다시).
+  async function applySourceDiscount(vqId: number, pct: number) {
+    const fx = await ensureCross(vendorQuotes.filter((q) => q.id === vqId).map((q) => q.currency || ""));
+    const r = applyVendorDiscount(items, vqId, pct, costCurrency, currency, roundDigits, fx);
+    setItems(r.items);
+    setErr(null);
+    setMsg(r.changed ? `Applied the vendor's ${pct}% discount to ${r.changed} line(s) — costs and prices updated, margins kept. Save to keep.` : null);
+  }
 
   // 3단계에서 줄마다 고른 매입처를 그대로 이 견적에 싣는다. 벤더가 여럿이어도 고객이
   // 받는 견적서는 한 장이라, 여기서 그 여러 곳이 한 줄씩 제자리에 선다.
@@ -3359,6 +3367,8 @@ function CustomerQuoteDetailModal({
             legacy={legacySourceChip(items, vendorQuotes, importVqId)}
             costCurrency={costCurrency}
             onDrop={canWriteNow ? dropSource : undefined}
+            discounts={vqDiscounts(vendorQuotes)}
+            onApplyDiscount={canWriteNow ? applySourceDiscount : undefined}
             onOpen={canWriteNow ? () => setMergeOpen(true) : undefined}
             onSync={canWriteNow ? sync.open : undefined}
             disabled={!canWriteNow}
@@ -5594,13 +5604,15 @@ function customerQuoteItemsFromVendorQuote(
   costCurrency?: string
 ): CustomerQuoteItem[] {
   const costCur = (costCurrency || vq.currency || DEFAULT_COST_CURRENCY).toUpperCase();
+  // 3단계에서 협의한 총액 할인 — 단가는 할인 전으로 적혀 있으니 원가로 쓸 때 깎는다.
+  const vqDisc = Number(vq.terms?.discount_pct || 0);
   return vq.items.map((it): CustomerQuoteItem => {
     // 옵션 구분행은 제목만 있는 줄이라 원가·단가를 계산하지 않고 그대로 옮긴다.
     if (isOptionRow(it))
       return { part_no: "", description: it.description || "", qty: 0, unit: "",
                cost_price: null, margin_pct: null, unit_price: null, amount: null,
                row_kind: OPTION_ROW_KIND };
-    const srcCost = Number(it.cost_price ?? 0);
+    const srcCost = Number(it.cost_price ?? 0) * discountFactor(vqDisc);
     const cost = convertCurrency(srcCost, vq.currency, costCur, rate);
     const unit = calcUnitPrice(cost, defaultMargin, costCur, saleCurrency, roundDigits, rate);
     const qty = Number(it.qty || 1);
@@ -5625,6 +5637,7 @@ function customerQuoteItemsFromVendorQuote(
       src_vq_no: vq.vendor_quote_no || "",
       src_currency: (vq.currency || costCur).toUpperCase(),
       src_cost: srcCost,
+      ...(discountFactor(vqDisc) < 1 ? { src_discount_pct: vqDisc } : {}),
     };
     return row;
   });
@@ -5648,7 +5661,8 @@ function customerQuoteItemsFromAwards(
   return rows.map((it) => {
     // 줄마다 매입처 통화가 다를 수 있다(A 는 KRW, B 는 USD) — 문서의 원가 통화로 환산해
     // 싣고, 받은 값(src_cost·src_currency)은 따로 안고 가 환율이 바뀌면 다시 환산된다.
-    const srcCost = Number(it.cost_price ?? 0);
+    const disc = Number(it.discount_pct || 0);
+    const srcCost = Number(it.cost_price ?? 0) * discountFactor(disc);
     const cost = convertCurrency(srcCost, it.currency || costCurrency, costCurrency, rate);
     const qty = Number(it.qty || 1);
     const unit = calcUnitPrice(cost, defaultMargin, costCurrency, saleCurrency, roundDigits, rate);
@@ -5676,8 +5690,56 @@ function customerQuoteItemsFromAwards(
       src_vq_no: it.vendor_quote_no || "",
       src_currency: (it.currency || costCurrency).toUpperCase(),
       src_cost: srcCost,
+      ...(discountFactor(disc) < 1 ? { src_discount_pct: disc } : {}),
     };
   });
+}
+
+/** 받은 견적별 총액 할인율(%) — 출처 띠가 "할인 반영됨 / 반영하기"를 가린다. */
+function vqDiscounts(quotes: VendorQuoteForImport[]): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const q of quotes || []) {
+    const p = Number(q.terms?.discount_pct || 0);
+    if (p > 0) out[q.id] = p;
+  }
+  return out;
+}
+
+/** 벤더 견적 총액 할인율(%) → 원가에 곱할 비율(할인 없음·이상한 값이면 1). */
+function discountFactor(pct?: number | null): number {
+  const p = Number(pct || 0);
+  return p > 0 && p < 100 ? 1 - p / 100 : 1;
+}
+
+/** 이미 실린 줄에 그 출처 견적의 할인을 입힌다 — 할인을 3단계에서 나중에 적었거나, 할인을
+ *  원가에 반영하기 전에 불러온 견적. 이미 반영한 줄(src_discount_pct)은 건너뛰고, 마진은
+ *  그대로 둔 채 단가만 다시 잡는다. */
+function applyVendorDiscount(
+  items: CustomerQuoteItem[],
+  vqId: number,
+  pct: number,
+  costCur: string,
+  saleCur: string,
+  roundDigits: number,
+  rate: Fx
+): { items: CustomerQuoteItem[]; changed: number } {
+  const f = discountFactor(pct);
+  let changed = 0;
+  const out = items.map((it) => {
+    if (isOptionRow(it) || Number(it.src_vq_id || 0) !== vqId || Number(it.src_discount_pct || 0) > 0 || f === 1) return it;
+    changed += 1;
+    const cost = Number(it.cost_price || 0) * f;
+    const unit = calcUnitPrice(cost, Number(it.margin_pct || 0), costCur, saleCur, it.round_digits ?? roundDigits, rate);
+    return {
+      ...it,
+      cost_price: cost,
+      src_cost: it.src_cost != null ? Number(it.src_cost) * f : it.src_cost,
+      src_discount_pct: pct,
+      unit_price: unit,
+      amount: unit * Number(it.qty || 1),
+    };
+  });
+  return { items: out, changed };
 }
 
 /** 고른 공급사 견적들을 한 품목표로 — 4단계의 취합. 편집기 두 곳(신규 작성·상세 수정)이
@@ -5996,6 +6058,14 @@ function CustomerQuoteAction({
     setErr(null);
     setMsg(gone ? `Removed ${gone.lines} line(s) loaded from ${gone.vendor} (${gone.vq_no || "—"}).` : null);
   }
+  // 3단계 받은 견적의 총액 할인을 이미 실린 줄의 원가에 입힌다(마진 유지, 단가만 다시).
+  async function applySourceDiscount(vqId: number, pct: number) {
+    const fx = await ensureCross(vendorQuotes.filter((q) => q.id === vqId).map((q) => q.currency || ""));
+    const r = applyVendorDiscount(items, vqId, pct, costCurrency, currency, roundDigits, fx);
+    setItems(r.items);
+    setErr(null);
+    setMsg(r.changed ? `Applied the vendor's ${pct}% discount to ${r.changed} line(s) — costs and prices updated, margins kept. Save to keep.` : null);
+  }
 
   // 3단계에서 줄마다 고른 매입처를 그대로 이 견적에 싣는다. 한 벤더에서 다 사는 딜이면
   // 위쪽 "Load Vendor quote" 로 족하고, 줄마다 매입처가 다르면 이쪽이다 — 벤더가 셋이어도
@@ -6252,6 +6322,8 @@ function CustomerQuoteAction({
         manual={manualLines(items)}
         costCurrency={costCurrency}
         onDrop={dropSource}
+        discounts={vqDiscounts(vendorQuotes)}
+        onApplyDiscount={applySourceDiscount}
         onOpen={() => setMergeOpen(true)}
         onSync={sync.open}
       />
@@ -6383,7 +6455,9 @@ type LineQuoteOption = {
   vendor: string;
   vendor_quote_id: number;
   vendor_quote_no: string;
+  /** 할인 전 단가 — 원가로 쓸 때 discount_pct 로 깎는다. */
   unit_cost: number;
+  discount_pct: number;
   currency: string;
   lead_time: string;
 };
@@ -6440,6 +6514,7 @@ function CustomerQuoteItemEditor({
               vendor_quote_id: c.vendor_quote_id,
               vendor_quote_no: c.vendor_quote_no || "",
               unit_cost: Number(c.unit_cost),
+              discount_pct: Number(c.discount_pct || 0),
               currency: (c.currency || "USD").toUpperCase(),
               lead_time: c.lead_time || "",
             });
@@ -6519,7 +6594,8 @@ function CustomerQuoteItemEditor({
       setPickMsg(`No exchange rate from ${opt.currency} to ${costCur} — enter the rate in Pricing first.`);
       return;
     }
-    const cost = convertCurrency(opt.unit_cost, opt.currency, costCur, conv);
+    const net = opt.unit_cost * discountFactor(opt.discount_pct);
+    const cost = convertCurrency(net, opt.currency, costCur, conv);
     const margin = Number(it.margin_pct ?? 0);
     const unit = calcUnitPrice(cost, margin, costCurrency, currency, rdOf(it), conv);
     onChange(items.map((row, idx) => idx !== i ? row : {
@@ -6532,7 +6608,8 @@ function CustomerQuoteItemEditor({
       src_vendor: opt.vendor,
       src_vq_no: opt.vendor_quote_no,
       src_currency: opt.currency,
-      src_cost: opt.unit_cost,
+      src_cost: net,
+      src_discount_pct: discountFactor(opt.discount_pct) < 1 ? opt.discount_pct : null,
     }));
     setPickMsg(null);
     if (rfqId && it.lid) {

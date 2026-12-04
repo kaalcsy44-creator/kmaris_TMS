@@ -208,6 +208,8 @@ export function QuoteSourceBand({
   legacy,
   costCurrency,
   onDrop,
+  discounts,
+  onApplyDiscount,
   onOpen,
   onSync,
   disabled,
@@ -220,6 +222,10 @@ export function QuoteSourceBand({
   legacy?: { vendor: string; vq_no: string } | null;
   costCurrency: string;
   onDrop?: (vqId: number) => void;
+  /** 받은 견적별 총액 할인율(%) — 3단계 Summary 의 Discount. */
+  discounts?: Record<number, number>;
+  /** 그 할인을 이미 실린 줄의 원가에 입힌다. */
+  onApplyDiscount?: (vqId: number, pct: number) => void;
   onOpen?: () => void;
   /** 3단계에서 고친 L번호·품명·납기·Remark 를 다시 가져온다(값은 그대로). */
   onSync?: () => void;
@@ -236,6 +242,29 @@ export function QuoteSourceBand({
           <span className="qsb-no">{s.vq_no || "—"}</span>
           <span className="qsb-n">{s.lines} line{s.lines === 1 ? "" : "s"}</span>
           <span className="qsb-amt">{Math.round(s.cost).toLocaleString()} {cur}</span>
+          {(() => {
+            // 3단계에서 협의한 총액 할인 — 원가에 들어갔는지 말하고, 안 들어갔으면 넣는 단추.
+            const pct = discounts?.[s.vq_id] || 0;
+            if (!pct) return null;
+            if (s.discounted >= s.lines)
+              return (
+                <span className="qsb-disc" title={`The vendor's ${pct}% discount (stage 3) is included in these costs`}>
+                  −{pct}% incl.
+                </span>
+              );
+            return onApplyDiscount && !disabled ? (
+              <button
+                type="button"
+                className="qsb-disc-btn"
+                title={`This vendor quote has a ${pct}% discount (stage 3 Summary) that is not in these costs yet. Apply it — costs and prices drop, margins stay.`}
+                onClick={() => onApplyDiscount(s.vq_id, pct)}
+              >
+                Apply −{pct}% discount
+              </button>
+            ) : (
+              <span className="qsb-disc warn" title={`The vendor's ${pct}% discount is not in these costs`}>−{pct}% not applied</span>
+            );
+          })()}
           {onDrop && !disabled ? (
             <button
               type="button"

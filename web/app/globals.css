@@ -23694,3 +23694,11 @@ table.perm-matrix th.perm-role .perm-acct-add {
 .fin-preset-when { font-size: 12px; color: #1d5c37; }
 .fin-preset-body small { color: var(--muted); font-size: 11.5px; }
 .fin-cal-today { display: flex; gap: 6px; align-items: center; }
+/* 출처 띠 — 벤더 견적 총액 할인(3단계)이 원가에 들어갔는지 */
+.qsb-disc { font-size: 11px; font-weight: 600; color: #1e7a46; background: #e3f4ea; border-radius: 8px; padding: 1px 6px; }
+.qsb-disc.warn { color: #9a5b00; background: #fdf1dd; }
+.qsb-disc-btn {
+  font-size: 11px; font-weight: 700; color: #9a5b00; background: #fdf1dd; border: 1px solid #e8c98f;
+  border-radius: 8px; padding: 1px 7px; cursor: pointer;
+}
+.qsb-disc-btn:hover { background: #f9e2bc; }

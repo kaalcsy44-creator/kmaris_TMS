@@ -920,6 +920,14 @@ def _stamp_vq_items(s, rfq_id, vrfq, items) -> tuple[list, dict]:
     return out, res
 
 
+def _vq_discount_pct(q) -> float:
+    """받은 벤더 견적에 협의된 총액 할인율(terms.discount_pct, %). 없으면 0."""
+    try:
+        return float(((getattr(q, "terms", None) or {}).get("discount_pct") or 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _line_options(rfq) -> list[dict]:
     """라인 지정 드롭다운용 — 딜의 이름 붙은 품목 줄."""
     return [{
@@ -1344,6 +1352,9 @@ def _line_board(s, rfq) -> dict:
                         "qty": (it.get("qty") if isinstance(it, dict) else None) or ln["qty"],
                         "vendor_quote_id": q.id,
                         "vendor_quote_no": q.vendor_quote_no or "",
+                        # 그 견적에 협의된 총액 할인율(%) — 단가는 할인 전 그대로 두고, 원가로
+                        # 쓰는 쪽(4단계 견적)이 이 비율로 깎는다.
+                        "discount_pct": _vq_discount_pct(q),
                         # 한 줄을 여러 부품으로 쪼개 견적한 세트면 그 줄 수(화면에 "9-line set").
                         "kit_lines": (it.get("kit_lines") or 0) if isinstance(it, dict) else 0,
                         # 벤더가 낸 대안들 — 화면은 같은 벤더 안에서 열을 나눠 보인다.
@@ -1632,6 +1643,9 @@ def awarded_items(rfq_id: int):
                 "vendor": vendor_names.get(a.vendor_id, "") or "",
                 "vendor_quote_id": a.vendor_quote_id,
                 "vendor_quote_no": (q.vendor_quote_no or "") if q else "",
+                # 그 견적의 총액 할인율(%) — cost_price 는 할인 전. 6단계 발주서는 terms 로
+                # 따로 싣고, 4단계 고객 견적은 원가에 반영한다.
+                "discount_pct": _vq_discount_pct(q) if q else 0.0,
             }
             items.append(row)
             g = groups.setdefault(a.vendor_id or 0, {

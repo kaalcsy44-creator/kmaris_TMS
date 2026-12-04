@@ -29,6 +29,9 @@ export type CostSource = {
   lines: number;
   /** 이 출처 줄들의 매입 합계 — 문서의 원가 통화 기준(원가 × 수량). */
   cost: number;
+  /** 이 출처 줄 중 벤더 할인(src_discount_pct)을 원가에 반영한 줄 수와 그 비율. */
+  discounted: number;
+  discount_pct: number;
 };
 
 /** 줄을 알아보는 이름. 라인 ID 가 있으면 그것이 정본이고, 없는 줄(파일에서 읽어 온
@@ -60,12 +63,19 @@ export function costSources(items: readonly CustomerQuoteItem[]): CostSource[] {
         currency: (it.src_currency || "").toUpperCase(),
         lines: 0,
         cost: 0,
+        discounted: 0,
+        discount_pct: 0,
       };
       at.set(id, src);
       out.push(src);
     }
     src.lines += 1;
     src.cost += Number(it.cost_price || 0) * Number(it.qty || 1);
+    const d = Number(it.src_discount_pct || 0);
+    if (d > 0) {
+      src.discounted += 1;
+      src.discount_pct = d;
+    }
   });
   return out;
 }
