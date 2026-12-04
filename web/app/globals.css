@@ -23626,3 +23626,7 @@ table.perm-matrix th.perm-role .perm-acct-add {
 .ql-state.expired { color: #6b6b6b; }
 .ql-state.lost { color: #a33a3a; }
 .ql-row.ordered td, .ql-row.lost td { color: #7a8396; }
+
+/* 고객 P/O 순번(lib/orderSeq.ts) — P/O 가 여러 건인 딜의 칩 앞 "P-080-2". */
+.po-seq { margin-right: 6px; font-size: 11px; font-weight: 700; color: #6b7891; }
+.po-seq:empty { display: none; }

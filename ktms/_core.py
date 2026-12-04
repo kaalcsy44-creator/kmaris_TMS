@@ -49,6 +49,8 @@ def _invalidate_deal_progress_cache(session, flush_context):
         session._deal_progress_cache = {}
     if getattr(session, "_deal_done_cache", None):
         session._deal_done_cache = {}
+    if getattr(session, "_pipeline_focus_cache", None):
+        session._pipeline_focus_cache = {}
 from services.tracking_status import (
     rfq_tracking_step, order_tracking_step, RFQ_STEPS, ORDER_STEPS,
 )
@@ -1340,16 +1342,63 @@ def _deal_done(s, rfq, order) -> dict:
     return s._deal_done_cache[key]
 
 
+def _pipeline_focus(s, rfq) -> dict:
+    """딜의 자리(단계)와 그 자리를 정한 오더 — 보드·단계 칩·다음 액션이 모두 이것을 따른다.
+
+    고객 P/O 가 여러 건인 딜(같은 선박에 견적 여러 장, P/O 가 나눠 옴):
+      · 아직 안 끝난 오더가 있으면 그중 **가장 뒤처진** 오더의 단계 — 새로 온 P/O 가 앞서 끝난
+        오더 뒤에 숨지 않게(예전엔 최고 단계라 P/O 하나만 수금 끝나도 딜이 Done 으로 갔다).
+      · 오더가 모두 끝났는데 견적 줄 원장에 아직 열린 줄이 있으면 **4단계(Quote Sent)** —
+        고객이 나머지를 발주할 수 있는 딜이라 팔로업 대상으로 Quote 칸에 남긴다(2026-12-04
+        사용자 결정). 열린 줄을 Lost 로 정리하거나 견적이 만료되면 Done 으로 간다.
+      · 종결(실주) 딜은 되돌리지 않는다.
+
+    돌려주는 값: {"stage", "order"(대표 오더 또는 None), "orders_total", "orders_done",
+    "reopened"(오더는 끝났고 열린 견적 때문에 4단계로 선 딜), "open_quote_lines",
+    "open_quote_amount"({통화: 금액})}"""
+    final = len(INTERNAL_STEPS)
+    out = {"stage": 1, "order": None, "orders_total": 0, "orders_done": 0,
+           "reopened": False, "open_quote_lines": 0, "open_quote_amount": {}}
+    if rfq is None:
+        return out
+    cache = getattr(s, "_pipeline_focus_cache", None)
+    if cache is None:
+        cache = s._pipeline_focus_cache = {}
+    if rfq.id in cache:
+        return cache[rfq.id]
+    orders = _orders_for_rfq(s, rfq.id)
+    if not orders:
+        out["stage"] = _deal_progress(s, rfq, None)[0]
+        cache[rfq.id] = out
+        return out
+    staged = [(_deal_progress(s, rfq, o)[0], o) for o in orders]
+    out["orders_total"] = len(staged)
+    out["orders_done"] = sum(1 for st, _ in staged if st >= final)
+    pending = [(st, o) for st, o in staged if st < final]
+    if pending:
+        # 가장 뒤처진 오더. 같은 단계면 나중에 온 오더(새 P/O 가 화면의 대표가 되게).
+        st, o = min(pending, key=lambda x: (x[0], -(x[1].id or 0)))
+        out.update(stage=st, order=o)
+    else:
+        out.update(stage=final, order=staged[-1][1])
+        if _enum_val(rfq.status) != RFQStatus.LOST.value:
+            led = quote_line_ledger(s, rfq)
+            out["open_quote_lines"] = led["open_lines"]
+            out["open_quote_amount"] = led["open_amount"]
+            if led["open_lines"]:
+                out.update(stage=4, reopened=True)
+    cache[rfq.id] = out
+    return out
+
+
 def _pipeline_stage(s, rfq_id: int) -> int:
-    """RFQ 1건의 내부 진행 단계(1~11). `_deal_progress` 위임(단일 소스).
-    고객 P/O(오더)가 여러 건이면 '가장 앞선(최고 단계)' 오더 기준으로 표시한다."""
+    """RFQ 1건의 내부 진행 단계(1~10). `_deal_progress` 위임(단일 소스).
+    고객 P/O 가 여러 건이면 `_pipeline_focus` 규칙(가장 뒤처진 미완료 오더, 다 끝났는데
+    열린 견적 줄이 남으면 4단계)."""
     rfq = s.query(RFQ).filter_by(id=rfq_id).first()
     if rfq is None:
         return 1
-    orders = _orders_for_rfq(s, rfq_id)
-    if not orders:
-        return _deal_progress(s, rfq, None)[0]
-    return max(_deal_progress(s, rfq, o)[0] for o in orders)
+    return _pipeline_focus(s, rfq)["stage"]
 
 
 def _kst_iso(dt) -> str:
@@ -6038,6 +6087,7 @@ __all__ = [
     "_project_quotation",
     "_perms_for",
     "_pipeline_stage",
+    "_pipeline_focus",
     "adopt_project_pi",
     "_project_no_for_order",
     "_project_no_map",

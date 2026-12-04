@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from _core import (
     Customer,
+    RFQ,
+    quote_line_ledger,
     Depends,
     FinanceIncome,
     FinancePayable,
@@ -213,6 +215,62 @@ def _pipeline_alerts(rows: list[dict], today: date) -> list[dict]:
     return out
 
 
+# ── 견적 유효기간 — 발주 안 된 줄이 남은 견적이 곧 만료되거나 막 만료됐다 ─────────────
+# 같은 선박에 견적을 여러 장 낸 딜(P-080)은 P/O 가 일부 줄만 골라 온다. 나머지 줄의 견적이
+# 조용히 만료되면 팔로업할 때를 놓친다. 만료 D-3 부터 알리고, 만료 뒤에는 2주 동안
+# "Lost 로 정리하거나 Reopen 하라"고 알린다(사람이 표식을 남기면 그 줄은 빠진다).
+QUOTE_EXPIRY_SOON = 3
+QUOTE_EXPIRED_KEEP = 14
+
+
+def _quote_expiry_alerts(s, rows: list[dict], today: date) -> list[dict]:
+    out: list[dict] = []
+    for r in rows:
+        stage = r.get("stage") or 0
+        if r.get("cancelled") or stage < 4 or stage >= 10:
+            continue
+        rfq = s.query(RFQ).filter_by(id=r["rfq_id"]).first()
+        if rfq is None:
+            continue
+        led = quote_line_ledger(s, rfq, today.isoformat())
+        for q in led["quotes"]:
+            vu = q.get("valid_until") or ""
+            d = _days_between(vu, today)     # 양수 = 지남
+            if d is None:
+                continue
+            c = q["counts"]
+            if d <= 0 and d >= -QUOTE_EXPIRY_SOON and c["open"]:
+                level = "warn"
+                when = "expires today" if d == 0 else f"expires in {-d}d"
+                n, amt = c["open"], q["open_amount"]
+            elif 0 < d <= QUOTE_EXPIRED_KEEP and c["expired"]:
+                level = "info"
+                when = f"expired {d}d ago"
+                n = c["expired"]
+                amt = sum(l["amount"] for l in q["lines"] if l["status"] == "expired")
+            else:
+                continue
+            ordered = f" · {c['ordered']} ordered" if c["ordered"] else ""
+            out.append({
+                # 만료 전/후가 바뀌면 다시 안 읽음으로.
+                "id": f"qexp:{q['id']}:{vu}:{'soon' if d <= 0 else 'past'}",
+                "type": "deal",
+                "level": level,
+                "title": f"Quote {q['qtn_no'] or '#' + str(q['id'])} {when} · {n} line(s) not ordered{ordered}",
+                "detail": ((r.get("project_title") or r.get("customer") or "")
+                           + (" — mark lost or reopen in Quote lines" if d > 0 else "")),
+                "customer": r.get("customer") or "",
+                "project_no": r.get("project_no") or "",
+                "assignee": r.get("assignee") or "",
+                "amount": round(amt or 0, 2),
+                "currency": q.get("currency") or "",
+                "date": vu[:10],
+                "days": d,
+                "href": f"/project?rfq={r['rfq_id']}&stage=4",
+            })
+    return out
+
+
 # ── 거래선 태그 제안은 뒤에서 계산한다 ─────────────────────────────────────────
 # 받은 메일 본문 전체를 분류명 정규식 145개로 훑고 실적 집계까지 다시 해서 한 번에 15초쯤
 # 걸린다(2026-11 측정, 메일이 쌓일수록 늘어난다). 알림 응답 캐시(cached_aggregate)는 60초·
@@ -325,6 +383,11 @@ def notifications(mine: int = 1, user: dict = Depends(get_current_user)):
         pl = pipeline_overview(customer_id=None, work_type=None, mine=mine,
                                assignee=None, user=user)
         items += _pipeline_alerts(pl.get("rows") or [], today)
+        s = get_session()
+        try:
+            items += _quote_expiry_alerts(s, pl.get("rows") or [], today)
+        finally:
+            s.close()
     if _can(role, "finance", "view"):
         s = get_session()
         try:

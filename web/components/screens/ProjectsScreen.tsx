@@ -62,6 +62,8 @@ import VendorName from "@/components/common/VendorName";
 import VendorMonograms from "@/components/common/VendorMonograms";
 import ProjectNo from "@/components/common/ProjectNo";
 import ProjectJumpMenu from "@/components/common/ProjectJumpMenu";
+import { ReopenedTag } from "@/components/common/QuoteLedger";
+import { orderSeqLabel } from "@/lib/orderSeq";
 import PrepaidTag from "@/components/common/PrepaidTag";
 import RfqActionTabs from "@/components/RfqActionTabs";
 import NewRfqForm from "@/components/screens/NewRfqForm";
@@ -442,6 +444,7 @@ function StageBar({
       <div className="pl-stage-meta">
         <span className="pl-stage-done" title={done}>{done}</span>
         {grouped && row ? <PrepaidTag row={row} /> : null}
+        {row ? <ReopenedTag row={row} /> : null}
         {day ? (
           <span className="pl-stage-when" title={fmtStageDate(savedAt)}>{day}</span>
         ) : null}
@@ -2120,6 +2123,7 @@ function BoardCard({
           {steps[filled - 1] ?? ""}
           {stageDate ? <span className="pl-card-stage-date"> ({stageDate})</span> : null}
           {total === INTERNAL_STAGE_COUNT ? <PrepaidTag row={r} /> : null}
+          <ReopenedTag row={r} />
         </span>
         {age != null ? <span className={`pl-card-age${ageLv ? ` lv-${ageLv}` : ""}`} title={ageTitle}>{age}d</span> : null}
       </div>
@@ -3705,7 +3709,9 @@ function WorkspacePanel({
               type="button"
               className={o.id === effectiveOrderId ? "on" : ""}
               onClick={() => setSelectedOrderId(o.id)}
+              title={`Order ${orderSeqLabel(projectOrders, o.id, row.project_no)} — in the order it was received`}
             >
+              <span className="po-seq">{orderSeqLabel(projectOrders, o.id, row.project_no)}</span>
               {o.po_no || o.vessel || `PO ${o.id}`}
             </button>
           ))}

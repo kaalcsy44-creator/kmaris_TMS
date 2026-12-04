@@ -38,6 +38,7 @@ import CustomerName from "@/components/common/CustomerName";
 import RecordStrip from "@/components/common/RecordStrip";
 import Modal from "@/components/common/Modal";
 import { QuoteLedgerBadge } from "@/components/common/QuoteLedger";
+import { orderSeqLabel } from "@/lib/orderSeq";
 import { fetchQuoteLines, type QuoteLedger } from "@/lib/api";
 import BaseMetaRows, { ModalTitle } from "@/components/common/BaseMeta";
 import CurrencyToggle from "@/components/common/CurrencyToggle";
@@ -245,7 +246,9 @@ function CustomerPoTab({
                   type="button"
                   className={o.id === selected.id ? "on" : ""}
                   onClick={() => setDetailId(o.id)}
+                  title={`Order ${orderSeqLabel(projectOrders, o.id, o.project_no)} — in the order it was received`}
                 >
+                  <span className="po-seq">{orderSeqLabel(projectOrders, o.id, o.project_no)}</span>
                   {o.po_no || o.vessel || `PO ${o.id}`}
                 </button>
               ))}

@@ -56,6 +56,7 @@ from _core import (
     _ar_outstanding,
     _orders_for_rfq,
     _pipeline_stage,
+    _pipeline_focus,
     _project_no_map,
     _quotation_total,
     _rfq_for_order,
@@ -433,7 +434,10 @@ def pipeline_overview(customer_id: int | None = None, work_type: str | None = No
         rows = []
         today_iso = (datetime.utcnow() + timedelta(hours=9)).date().isoformat()  # KST
         for r in rfqs:
-            stage = _pipeline_stage(s, r.id)
+            # 딜의 자리와 그 자리를 정한 오더(_pipeline_focus) — 오더가 여러 건이면 가장 뒤처진
+            # 미완료 오더, 다 끝났는데 열린 견적 줄이 남으면 4단계.
+            _focus = _pipeline_focus(s, r)
+            stage = _focus["stage"]
 
             # 2) Vendor RFQ 발신
             vrfqs = (s.query(VendorRFQ).filter_by(rfq_id=r.id)
@@ -544,8 +548,8 @@ def pipeline_overview(customer_id: int | None = None, work_type: str | None = No
                 cquote_no, cquote_at, customer_amount = "", "", ""
                 customer_usd = None
 
-            # 5) Customer P/O 수신 · 6) Vendor P/O 발신
-            o = _order_for_rfq(s, r.id)
+            # 5) Customer P/O 수신 · 6) Vendor P/O 발신 — 대표 오더는 딜의 자리를 정한 오더.
+            o = _focus["order"] or _order_for_rfq(s, r.id)
             vpos = (s.query(PurchaseOrder).filter_by(order_id=o.id)
                     .order_by(PurchaseOrder.id.desc()).all()) if o else []
             if vpos:
@@ -668,6 +672,10 @@ def pipeline_overview(customer_id: int | None = None, work_type: str | None = No
             _sd = manual_stage_dates(r, o)
             _auto = _stage_auto_times(s, r, o)
             _done = _deal_done(s, r, o)
+            if _focus["reopened"]:
+                # 오더는 다 끝났고 열린 견적 때문에 4단계에 선 딜 — 막대는 4까지만 켠다(끝난
+                # 오더의 진행은 꼬리표 "N order(s) done" 이 말한다).
+                _done = {**_done, "done": [1, 2, 3, 4], "prepaid": False}
             _sn = getattr(r, "stage_notes", None) or {}
             _lost = _enum_val(r.status) == RFQStatus.LOST.value
             # 2·3단계의 자동 일시는 최초 발송/수신(min)이라 벤더를 나중에 더 추가한 건이
@@ -753,6 +761,13 @@ def pipeline_overview(customer_id: int | None = None, work_type: str | None = No
                 "vendor_email": vendor_po_email,
                 # 상태 · 단계 일시
                 "stage": stage,
+                # 견적·P/O 여러 건 딜 — 오더 몇 건 중 몇 건이 끝났나, 열린 견적 줄 때문에 4단계로
+                # 돌아온 딜인가(보드 Quote 칸 꼬리표).
+                "orders_total": _focus["orders_total"],
+                "orders_done": _focus["orders_done"],
+                "reopened": _focus["reopened"],
+                "open_quote_lines": _focus["open_quote_lines"],
+                "open_quote_amount": _focus["open_quote_amount"],
                 # 단계별 완료 — stage(순서대로 끝낸 마지막 단계)까지는 모두 완료이고,
                 # 선입금 딜에서만 그 뒤로 9~11 이 건너뛰어 붙는다(7·8 은 아직).
                 "stage_done": _done["done"],

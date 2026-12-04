@@ -282,3 +282,29 @@ export function QuoteLinesPanel({
     </div>
   );
 }
+
+/**
+ * 보드·목록 꼬리표 — 오더는 모두 끝났는데 열린 견적 줄이 남아 Quote 칸으로 돌아온 딜.
+ * 막대는 4단계까지만 켜지므로, 끝난 오더가 있다는 사실과 남은 견적은 이 꼬리표가 말한다.
+ */
+export function ReopenedTag({
+  row,
+}: {
+  row: { reopened?: boolean; orders_done?: number; orders_total?: number; open_quote_lines?: number; open_quote_amount?: Record<string, number> };
+}) {
+  if (!row.reopened) return null;
+  const amt = Object.entries(row.open_quote_amount || {})
+    .map(([cur, v]) => `${cur} ${fmt(v)}`)
+    .join(" · ");
+  return (
+    <span
+      className="ql-badge partial"
+      title={
+        `${row.orders_done}/${row.orders_total} order(s) completed. ` +
+        `${row.open_quote_lines} quoted line(s) still open${amt ? ` (${amt})` : ""} — follow up, or mark them lost in stage 4 › Quote lines.`
+      }
+    >
+      {row.orders_done} order{row.orders_done === 1 ? "" : "s"} done · {row.open_quote_lines} open
+    </span>
+  );
+}

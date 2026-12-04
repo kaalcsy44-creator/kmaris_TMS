@@ -2365,6 +2365,13 @@ export type PipelineRow = {
   stage_done?: number[];
   /** 선입금 딜 — 돈 단계(9~11)가 7·8 보다 먼저 끝났다. */
   prepaid?: boolean;
+  /** 견적·P/O 여러 건 딜 — 오더 수·끝난 오더 수. */
+  orders_total?: number;
+  orders_done?: number;
+  /** 오더는 모두 끝났는데 열린 견적 줄이 남아 4단계(Quote 칸)로 돌아온 딜. */
+  reopened?: boolean;
+  open_quote_lines?: number;
+  open_quote_amount?: Record<string, number>;
   /** 9·10단계의 매출(AR)·매입(AP) 쪽별 완료 — 둘 다 끝나야 단계 완료라, 한쪽만 끝난
    *  것을 단계 카드가 반쯤 채워 보인다. ap_na = 벤더 P/O 가 없어 매입측 해당 없음. */
   /** 7단계를 막고 있는 배송비 일(운송을 우리가 맡은 딜 — 견적 고르기·Finance 등록·청구서 파일). */
