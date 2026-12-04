@@ -23586,3 +23586,43 @@ table.perm-matrix th.perm-role .perm-acct-add {
 .psum-nq { color: #8a4b12; font-weight: 700; white-space: nowrap; }
 .psum-noquote { white-space: nowrap; }
 .psum-nq-reason { white-space: normal; color: #5a6b82; font-size: 12px; margin-top: 2px; max-width: 280px; }
+
+
+/* ── 견적 줄 원장(components/common/QuoteLedger.tsx) ─────────────────────────────
+   한 딜의 견적 여러 장 — 줄마다 발주·열림·놓침·만료. 4단계 상단 한 줄 요약 + 펼치면 표. */
+.ql-badge {
+  display: inline-flex; align-items: center; flex: none; margin-left: 6px;
+  padding: 0 7px; border: 1px solid #c9d3e3; border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap;
+  background: #fff; color: #44516a;
+}
+.ql-badge.won { background: #e3f4ea; border-color: #1e7a46; color: #1e7a46; }
+.ql-badge.partial { background: #fff4dc; border-color: #c98a00; color: #8a5a00; }
+.ql-badge.expired { background: #f3f3f3; border-color: #b8b8b8; color: #6b6b6b; }
+.ql-badge.lost { background: #fbecec; border-color: #c98080; color: #a33a3a; }
+.ql-panel {
+  margin: 6px 0 10px; border: 1px solid var(--line, #dde3ec); border-radius: 8px; background: #fbfcfe;
+}
+.ql-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px;
+  background: none; border: 0; cursor: pointer; text-align: left; font: inherit; color: inherit;
+}
+.ql-caret { width: 12px; color: #6b7891; }
+.ql-sum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.ql-n { font-weight: 600; }
+.ql-n.open { color: #0055a8; }
+.ql-n.ordered { color: #1e7a46; }
+.ql-n.expired { color: #6b6b6b; }
+.ql-n.lost { color: #a33a3a; }
+.ql-amt { color: #0055a8; }
+.ql-of { color: #6b7891; }
+.ql-body { padding: 0 12px 10px; }
+.ql-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ql-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 12px; }
+.ql-note { min-width: 220px; }
+.ql-state { font-weight: 600; }
+.ql-state.open { color: #0055a8; }
+.ql-state.ordered { color: #1e7a46; }
+.ql-state.expired { color: #6b6b6b; }
+.ql-state.lost { color: #a33a3a; }
+.ql-row.ordered td, .ql-row.lost td { color: #7a8396; }

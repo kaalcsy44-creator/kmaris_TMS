@@ -1792,6 +1792,165 @@ def live_quotations(rfq, qtns) -> list:
     return live_round_docs(rfq, qtns, lambda q: round_of(rfq, quote_sent_iso(q)))
 
 
+# ── 견적 줄 원장 ──────────────────────────────────────────────────────────────
+# 한 딜(같은 선박)에 견적이 여러 장이고 고객 P/O 가 그중 일부 줄만 골라 올 때, "어느 견적의
+# 어느 줄이 발주됐고 무엇이 아직 열려 있나"를 줄 단위로 센다. 저장하지 않고 조회 때 계산한다
+# (오더 품목 줄의 lid 가 근거) — 사람이 남기는 것은 "놓쳤다(lost)"/"다시 열기(open)" 표식뿐이고
+# 그건 quotations.line_status 에 줄 열쇠별로 둔다.
+QUOTE_LINE_STATES = ("open", "ordered", "lost", "expired", "draft")
+
+
+def _norm_key_text(v) -> str:
+    return "".join(ch for ch in str(v or "").upper() if ch.isalnum())
+
+
+def quote_line_key(it: dict) -> str:
+    """견적 줄의 열쇠 — 라인 ID 가 있으면 그것, 없으면 품번+품명(영숫자만)."""
+    lid = line_id_of(it)
+    if lid:
+        return lid
+    return f"pn:{_norm_key_text(it.get('part_no'))}|{_norm_key_text(it.get('description'))}"
+
+
+def _counted_quote_rows(items) -> list[dict]:
+    """원장에 세는 견적 줄 — 옵션 제목·문서 제외·고르지 않은 대안(alt_off)·내용 없는 줄은 뺀다."""
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict) or is_option_row(it) or it.get("excluded") or it.get("alt_off"):
+            continue
+        if not (str(it.get("part_no") or "").strip() or str(it.get("description") or "").strip()):
+            continue
+        out.append(it)
+    return out
+
+
+def ordered_line_index(orders) -> dict[str, list[dict]]:
+    """오더 품목 줄 → {줄 열쇠: [{order_id, po_no, src_qtn_id}]}. 제외 줄·옵션 제목은 뺀다."""
+    idx: dict[str, list[dict]] = {}
+    for o in orders or []:
+        for it in o.items or []:
+            if not isinstance(it, dict) or is_option_row(it) or it.get("excluded"):
+                continue
+            if not (str(it.get("part_no") or "").strip() or str(it.get("description") or "").strip()):
+                continue
+            ref = {"order_id": o.id, "po_no": o.po_no or f"#{o.id}",
+                   "src_qtn_id": it.get("src_qtn_id") or o.quotation_id}
+            keys = {quote_line_key(it)}
+            # lid 가 붙은 줄도 품번 열쇠로 한 번 더 걸어 둔다 — 견적 쪽 줄에 lid 가 없을 때.
+            if line_id_of(it):
+                keys.add(f"pn:{_norm_key_text(it.get('part_no'))}|{_norm_key_text(it.get('description'))}")
+            for k in keys:
+                arr = idx.setdefault(k, [])
+                if not any(r["order_id"] == o.id for r in arr):
+                    arr.append(ref)
+    return idx
+
+
+def quote_line_ledger(s, rfq, today: str | None = None) -> dict:
+    """딜의 고객 견적 줄 원장.
+
+    줄 상태: ordered(이 딜의 어느 오더에든 같은 줄이 있음) > lost/open(사람이 남긴 표식) >
+    expired(유효기간 지남) > open. 견적 자체가 초안이면 draft, 견적을 실주/만료로 닫았으면
+    그 상태를 줄에 내린다(발주된 줄은 예외). 같은 줄(lid)이 다른 견적에서 발주됐어도 ordered
+    — 딜의 그 품목 수요는 채워졌다.
+
+    돌려주는 값: {"quotes": [{id, qtn_no, status, label, valid_until, currency, counts,
+    open_amount, lines: [...]}], "open_lines", "open_amount": {통화: 금액}}"""
+    from db.models import Quotation as _Q   # 순환 import 회피
+    today = today or date.today().isoformat()
+    qtns = s.query(_Q).filter_by(rfq_id=rfq.id).order_by(_Q.id.asc()).all()
+    live = live_quotations(rfq, qtns)
+    orders = _orders_for_rfq(s, rfq.id)
+    oidx = ordered_line_index(orders)
+    out_quotes = []
+    open_total: dict[str, float] = {}
+    open_lines = 0
+    for q in live:
+        qstat = _enum_val(q.status) if q.status else ""
+        marks = dict(getattr(q, "line_status", None) or {})
+        valid = (q.valid_until or "").strip()
+        expired_q = bool(valid) and valid < today
+        cur = q.currency or "USD"
+        lines = []
+        counts = {k: 0 for k in QUOTE_LINE_STATES}
+        open_amt = 0.0
+        for it in _counted_quote_rows(q.items):
+            key = quote_line_key(it)
+            refs = oidx.get(key) or []
+            mark = marks.get(key) or {}
+            if refs:
+                st = "ordered"
+            elif qstat == QuotationStatus.DRAFT.value:
+                st = "draft"
+            elif mark.get("status") in ("lost", "open"):
+                st = mark["status"]
+            elif qstat == QuotationStatus.LOST.value:
+                st = "lost"
+            elif qstat == QuotationStatus.EXPIRED.value or expired_q:
+                st = "expired"
+            else:
+                st = "open"
+            try:
+                amt = float(it.get("amount") if it.get("amount") is not None
+                            else float(it.get("qty") or 0) * float(it.get("unit_price") or 0))
+            except (TypeError, ValueError):
+                amt = 0.0
+            counts[st] += 1
+            if st == "open":
+                open_amt += amt
+            lines.append({
+                "key": key, "lid": line_id_of(it), "part_no": it.get("part_no") or "",
+                "description": it.get("description") or "", "qty": it.get("qty"),
+                "unit": it.get("unit") or "", "amount": round(amt, 2), "status": st,
+                "orders": [{"order_id": r["order_id"], "po_no": r["po_no"],
+                            "other_quote": bool(r.get("src_qtn_id")) and r["src_qtn_id"] != q.id}
+                           for r in refs],
+                "note": mark.get("note") or "", "marked_at": mark.get("at") or "",
+            })
+        total = len(lines)
+        if qstat == QuotationStatus.DRAFT.value:
+            label = "Draft"
+        elif total and counts["ordered"] == total:
+            label = "Won"
+        elif counts["ordered"]:
+            label = "Partially won"
+        elif counts["open"]:
+            label = "Open"
+        elif counts["expired"] and not counts["lost"]:
+            label = "Expired"
+        elif total:
+            label = "Lost"
+        else:
+            label = "Open"
+        open_lines += counts["open"]
+        if open_amt:
+            open_total[cur] = round(open_total.get(cur, 0.0) + open_amt, 2)
+        out_quotes.append({
+            "id": q.id, "qtn_no": q.qtn_no or "", "status": qstat, "label": label,
+            "valid_until": valid, "expired": expired_q, "currency": cur,
+            "sent_at": quote_sent_iso(q), "counts": {**counts, "total": total},
+            "open_amount": round(open_amt, 2), "lines": lines,
+        })
+    return {"quotes": out_quotes, "open_lines": open_lines, "open_amount": open_total,
+            "orders": [{"id": o.id, "po_no": o.po_no or f"#{o.id}"} for o in orders]}
+
+
+def stamp_order_line_ids(s, rfq, order_items: list, qtn_ids) -> dict:
+    """고객 P/O 품목 줄 중 lid 가 없는 줄에 딜의 lid 를 붙인다(제자리 수정).
+
+    후보는 그 P/O 가 가져온 견적(들)에 있던 줄로 좁힌다 — 열다섯 줄 견적에서 네 줄이 발주됐다면
+    답은 그 열다섯 줄 안에 있다. 견적을 모르면 딜의 모든 줄이 후보."""
+    if not rfq or not (rfq.items or []):
+        return {"matches": [], "unmatched": []}
+    from db.models import Quotation as _Q
+    ids = [int(x) for x in (qtn_ids or []) if x]
+    scope: list[str] = []
+    if ids:
+        for q in s.query(_Q).filter(_Q.id.in_(ids)).all():
+            scope += [line_id_of(it) for it in (q.items or []) if isinstance(it, dict) and line_id_of(it)]
+    return stamp_doc_line_ids(rfq.items, order_items, scope or None)
+
+
 def round_rfq_ref(rfq, when: str) -> str:
     """그 일시에 낸 문서가 답하는 고객 RFQ No. — 옛 견적을 다시 열어도 새 번호로 바뀌지 않게."""
     past = getattr(rfq, "past_rounds", None) or []
@@ -3024,6 +3183,8 @@ class PoWorkItem(BaseModel):
     # 라인 ID — 딜의 품목 줄과 잇는 이름. 오더·발주서까지 안고 내려가야 개요의
     # Quote → P/O → C/I 가로줄이 품번 추측 없이 맞는다.
     lid: str | None = ""
+    # 이 줄을 가져온 고객 견적 id — 한 P/O 가 견적 여러 장의 줄을 묶어 올 때 줄마다 출처가 다르다.
+    src_qtn_id: int | None = None
 
 
 class OrderCreate(BaseModel):

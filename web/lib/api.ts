@@ -1045,6 +1045,51 @@ export function fetchQuotationOverview(customerId?: number): Promise<{ rows: Qtn
   return get<{ rows: QtnRow[] }>(`/api/admin/quotation-overview${q}`);
 }
 
+// ── 견적 줄 원장 — 딜의 견적별 줄 상태(발주·열림·놓침·만료). 서버 _core.quote_line_ledger ──
+export type QuoteLineState = "open" | "ordered" | "lost" | "expired" | "draft";
+export type QuoteLedgerLine = {
+  key: string;
+  lid: string;
+  part_no: string;
+  description: string;
+  qty: number | null;
+  unit: string;
+  amount: number;
+  status: QuoteLineState;
+  orders: { order_id: number; po_no: string; other_quote: boolean }[];
+  note: string;
+  marked_at: string;
+};
+export type QuoteLedgerQuote = {
+  id: number;
+  qtn_no: string;
+  status: string;
+  /** Won · Partially won · Open · Expired · Lost · Draft */
+  label: string;
+  valid_until: string;
+  expired: boolean;
+  currency: string;
+  sent_at: string;
+  counts: Record<QuoteLineState, number> & { total: number };
+  open_amount: number;
+  lines: QuoteLedgerLine[];
+};
+export type QuoteLedger = {
+  quotes: QuoteLedgerQuote[];
+  open_lines: number;
+  open_amount: Record<string, number>;
+  orders: { id: number; po_no: string }[];
+};
+
+export function fetchQuoteLines(rfqId: number): Promise<QuoteLedger> {
+  return get<QuoteLedger>(`/api/admin/quotation-lines/${rfqId}`);
+}
+
+/** 견적 줄 표식 — status "lost"(놓침) · "open"(다시 열기) · ""(표식 지우기). 새 원장을 돌려준다. */
+export function markQuoteLines(qtnId: number, keys: string[], status: "lost" | "open" | "", note = ""): Promise<QuoteLedger> {
+  return post<QuoteLedger>(`/api/admin/quotations/${qtnId}/line-status`, { keys, status, note });
+}
+
 export function fetchVrfqOverview(): Promise<{ rows: VrfqRow[] }> {
   return get<{ rows: VrfqRow[] }>("/api/admin/vrfq-overview");
 }

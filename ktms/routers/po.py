@@ -59,6 +59,7 @@ from _core import (
     _vendor_po_email_body,
     _vrfq_sent_iso,
     adopt_project_pi,
+    stamp_order_line_ids,
     app,
     build_po_payload,
     clean_source_files,
@@ -501,7 +502,12 @@ def create_order(body: OrderCreate):
                 # 라인 ID — 이 줄이 딜의 어느 줄인지. 개요의 Quote → P/O → C/I 가로줄이
                 # 품번 추측 없이 맞으려면 발주서·오더까지 안고 내려가야 한다.
                 "lid": (getattr(it, "lid", "") or "").strip(),
+                "src_qtn_id": getattr(it, "src_qtn_id", None) or (qtn.id if qtn else None),
             })
+        # lid 없는 줄(Auto-fill 로 읽은 P/O 등)은 가져온 견적의 줄과 짝지어 이름을 붙인다 —
+        # 견적 줄 원장이 "어느 줄이 발주됐나"를 이 이름으로 센다.
+        src_ids = {it.get("src_qtn_id") for it in items if it.get("src_qtn_id")}
+        stamp_order_line_ids(s, rfq_obj, items, src_ids)
 
         order = Order(
             quotation_id=qtn.id if qtn else None,
@@ -524,8 +530,11 @@ def create_order(body: OrderCreate):
         # 4단계(견적)에서 선급금 청구용으로 미리 만들어 둔 Proforma Invoice 를 이 오더로
         # 승계한다. 안 하면 7단계(오더로만 찾는다)에서 그 PI 가 사라진 것처럼 보인다.
         adopt_project_pi(s, order)
-        if qtn:
-            qtn.status = QuotationStatus.WON
+        # 줄을 가져온 견적은 모두 수주(일부 줄이어도) — 남은 줄은 견적 줄 원장이 따로 센다.
+        for q in ({qtn} if qtn else set()) | set(
+                s.query(Quotation).filter(Quotation.id.in_(src_ids)).all() if src_ids else []):
+            if q.status != QuotationStatus.WON:
+                q.status = QuotationStatus.WON
         # 라인에서 고른 분류(선택)를 품목 마스터에 반영.
         apply_line_categories(s, items)
         s.commit()
@@ -585,7 +594,13 @@ def update_order(order_id: int, body: OrderUpdate):
                     "excluded": bool(it.excluded),
                     # 라인 ID — 이 줄이 딜의 어느 줄인지(개요의 가로줄이 이것으로 맞는다).
                     "lid": (getattr(it, "lid", "") or "").strip(),
+                    "src_qtn_id": getattr(it, "src_qtn_id", None) or order.quotation_id,
                 })
+            src_ids = {it.get("src_qtn_id") for it in items if it.get("src_qtn_id")}
+            stamp_order_line_ids(s, _rfq_for_order(s, order), items, src_ids)
+            for q in (s.query(Quotation).filter(Quotation.id.in_(src_ids)).all() if src_ids else []):
+                if q.status != QuotationStatus.WON:
+                    q.status = QuotationStatus.WON
             order.items = items
             apply_line_categories(s, items)
         if body.terms is not None:

@@ -568,6 +568,8 @@ export type PoWorkItem = {
   row_kind?: string;
   /** 라인 ID — 딜의 품목 줄 이름(L01…). 개요가 품목 밑에 받은 견적을 세우는 열쇠다. */
   lid?: string;
+  /** 이 줄을 가져온 고객 견적 id — 한 P/O 가 견적 여러 장의 줄을 묶어 올 때 줄마다 다르다. */
+  src_qtn_id?: number | null;
 };
 
 export type RfqOcrResult = {

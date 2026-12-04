@@ -6,6 +6,8 @@ import re
 from pydantic import BaseModel
 
 from _core import (
+    quote_line_ledger,
+    quote_line_key,
     quote_sent_iso,
     rfq_round_no,
     round_of,
@@ -881,5 +883,56 @@ def quotation_send(
             qtn.sent_date = qtn.sent_at[:10]
         s.commit()
         return {"ok": True, "sent_date": qtn.sent_at or qtn.sent_date}
+    finally:
+        s.close()
+
+
+# ── 견적 줄 원장 ──────────────────────────────────────────────────────────────
+class QuoteLineMark(BaseModel):
+    keys: list[str]                 # 줄 열쇠(quote_line_key) — 화면이 원장에서 받은 그대로
+    status: str                     # "lost" | "open"(다시 열기) | ""(표식 지우기)
+    note: str = ""
+
+
+@app.get("/api/admin/quotation-lines/{rfq_id}", dependencies=[Depends(require_token)])
+def quotation_lines(rfq_id: int):
+    """딜의 견적 줄 원장 — 견적별 줄 상태(발주·열림·놓침·만료)와 남은 금액."""
+    s = get_session()
+    try:
+        rfq = s.query(RFQ).filter_by(id=rfq_id).first()
+        if not rfq:
+            raise HTTPException(status_code=404, detail="RFQ not found")
+        return quote_line_ledger(s, rfq)
+    finally:
+        s.close()
+
+
+@app.post("/api/admin/quotations/{qtn_id}/line-status", dependencies=[Depends(require_token)])
+def mark_quotation_lines(qtn_id: int, body: QuoteLineMark, user: dict = Depends(get_current_user)):
+    """견적 줄에 사람 표식(놓침 lost / 다시 열기 open)을 남기거나 지운다. 발주된 줄은 표식과
+    무관하게 ordered 로 계산된다."""
+    st = (body.status or "").strip().lower()
+    if st not in ("lost", "open", ""):
+        raise HTTPException(status_code=400, detail="status must be lost, open or empty")
+    s = get_session()
+    try:
+        q = s.query(Quotation).filter_by(id=qtn_id).first()
+        if not q:
+            raise HTTPException(status_code=404, detail="Quotation not found")
+        valid = {quote_line_key(it) for it in (q.items or []) if isinstance(it, dict)}
+        marks = dict(q.line_status or {})
+        now = _kst_iso(datetime.utcnow())
+        who = (user or {}).get("username") or (user or {}).get("name") or ""
+        for k in body.keys or []:
+            if k not in valid:
+                continue
+            if st:
+                marks[k] = {"status": st, "note": (body.note or "").strip(), "at": now, "by": who}
+            else:
+                marks.pop(k, None)
+        q.line_status = marks   # JSON 컬럼은 새 dict 재할당
+        s.commit()
+        rfq = s.query(RFQ).filter_by(id=q.rfq_id).first() if q.rfq_id else None
+        return quote_line_ledger(s, rfq) if rfq else {"quotes": []}
     finally:
         s.close()

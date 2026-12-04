@@ -11,6 +11,7 @@ lid 가 생기기 전에 만든 딜, 그리고 Auto-fill 로 읽어 저장한 �
   2. 벤더 RFQ(보낸 줄)   — RFQ 줄에 짝지어 이름을 붙인다
   3. 벤더 견적(받은 줄)  — 그 벤더에게 보낸 줄 안에서 짝짓는다
   4. 고객 견적          — 딜 전체 줄 안에서 짝짓는다
+  5. 고객 P/O(오더)     — 그 오더가 가져온 견적의 줄 안에서 짝짓는다(견적 줄 원장의 근거)
 
 짝짓기 규칙은 저장 때와 같다(_core.stamp_doc_line_ids): 확실할 때만 붙이고 애매한 줄은
 비워 둔다. 이미 붙은 이름은 절대 바꾸지 않으므로 몇 번을 돌려도 결과가 같다.
@@ -30,6 +31,7 @@ sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
 # sqlite 로 조용히 붙는다 — 라이브에 돌리려면 그 파일의 postgresql:// 줄을 직접 넘긴다.
 from db.engine import get_engine, get_session                                   # noqa: E402
 from db.models import RFQ, Quotation, VendorQuote, VendorRFQ        # noqa: E402
+from _core import _orders_for_rfq                                    # noqa: E402
 from _core import (                                                  # noqa: E402
     assign_line_ids,
     is_option_row,
@@ -134,6 +136,20 @@ def main() -> None:
             # 4) 고객 견적 — 딜 전체 줄 안에서
             for qt in qtns:
                 stamp("qtn", qt, None, f"#{qt.id} {qt.qtn_no or ''}")
+            # 5) 고객 P/O — 가져온 견적(들)의 줄 안에서. 출처 견적이 비었으면 오더의 대표 견적.
+            qtn_lids = {x.id: [line_id_of(it) for it in (x.items or []) if line_id_of(it)] for x in qtns}
+            for o in _orders_for_rfq(s, rfq.id):
+                items = _copy(o.items)
+                changed = False
+                for it in items:
+                    if isinstance(it, dict) and not it.get("src_qtn_id") and o.quotation_id:
+                        it["src_qtn_id"] = o.quotation_id
+                        changed = True
+                if changed:
+                    o.items = items
+                src = {it.get("src_qtn_id") for it in items if isinstance(it, dict) and it.get("src_qtn_id")}
+                scope = [l for q_id in src for l in qtn_lids.get(q_id, [])] or None
+                stamp("order", o, scope, f"#{o.id} {o.po_no or ''}")
 
             if log:
                 tally["deals"] += 1
@@ -143,7 +159,7 @@ def main() -> None:
 
         print("\n=== 합계 ===")
         print(f"  손댄 딜 {tally['deals']}건 · RFQ 줄 이름 부여 {tally['rfq_lines']}줄")
-        for k, name in (("vrfq", "벤더 RFQ"), ("vq", "벤더 견적"), ("qtn", "고객 견적")):
+        for k, name in (("vrfq", "벤더 RFQ"), ("vq", "벤더 견적"), ("qtn", "고객 견적"), ("order", "고객 P/O")):
             print(f"  {name}: {tally[k + '_docs']}건 {tally[k + '_lines']}줄 연결"
                   f" · 미지정 {tally[k + '_unmatched']}줄")
         print(f"  근거: {dict(how)}")

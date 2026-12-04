@@ -37,6 +37,8 @@ import VendorSelect from "@/components/common/VendorSelect";
 import CustomerName from "@/components/common/CustomerName";
 import RecordStrip from "@/components/common/RecordStrip";
 import Modal from "@/components/common/Modal";
+import { QuoteLedgerBadge } from "@/components/common/QuoteLedger";
+import { fetchQuoteLines, type QuoteLedger } from "@/lib/api";
 import BaseMetaRows, { ModalTitle } from "@/components/common/BaseMeta";
 import CurrencyToggle from "@/components/common/CurrencyToggle";
 import TermsEditor from "@/components/common/TermsEditor";
@@ -1801,7 +1803,8 @@ function CustomerPoNewForm({
       return next.length ? next : [blankItem()];
     });
     setDiscountPct(Number(q.discount_pct || 0));
-    setLoadedQuoteId(q.id);
+    // 이어 붙이기면 처음 불러온 견적이 대표로 남는다 — 줄마다 출처(src_qtn_id)는 따로 안고 간다.
+    setLoadedQuoteId((prev) => (append && prev ? prev : q.id));
     setOcrMsg(`Loaded ${countedItems(rows).length} line(s) from quotation ${q.qtn_no}${discountNote(q)}.`);
     setPickOpen(false);
   }
@@ -2911,8 +2914,14 @@ function normalizeItem(it: Partial<PoWorkItem>): PoWorkItem {
     remark: it.remark ?? "",
     lead_time: it.lead_time ?? "",
     category_id: it.category_id ?? null,
+    applied_to: it.applied_to ?? null,
     // 제외 표식은 저장·재열람에서 살아남아야 한다(그래야 표에서 되살릴 수 있다).
     ...(it.excluded ? { excluded: true as const } : {}),
+    // 옵션 제목 행·라인 ID·출처 견적 — 여기서 떨어지면 저장 때 조용히 사라진다. 라인 ID 가
+    // 빠진 오더는 견적 줄 원장이 "어느 줄이 발주됐나"를 셀 수 없다(P-080 이 그랬다).
+    ...(it.row_kind ? { row_kind: it.row_kind } : {}),
+    ...(it.lid ? { lid: it.lid } : {}),
+    ...(it.src_qtn_id ? { src_qtn_id: it.src_qtn_id } : {}),
   };
 }
 
@@ -2985,7 +2994,16 @@ function QuotePickModal({
   onLoad: (q: QuoteOpt, rows: PoWorkItem[], append: boolean) => void;
   onClose: () => void;
 }) {
-  // 기본 선택: 발송된 견적 중 가장 최근(없으면 가장 최근 견적).
+  // 견적 줄 원장 — 견적마다 몇 줄이 발주됐고 몇 줄이 남았나, 놓침(lost)으로 정리한 줄은 무엇인가.
+  const [ledger, setLedger] = useState<QuoteLedger | null>(null);
+  const ledgerRfq = quotes.find((x) => x.rfq_id)?.rfq_id ?? null;
+  useEffect(() => {
+    if (!ledgerRfq) return;
+    fetchQuoteLines(ledgerRfq).then(setLedger).catch(() => setLedger(null));
+  }, [ledgerRfq]);
+  const ledgerOf = (id: number) => ledger?.quotes.find((x) => x.id === id) ?? null;
+
+  // 기본 선택: 아직 열린 줄이 있는 견적 중 가장 최근 발송분(없으면 발송된 견적 중 가장 최근).
   const initial = quotes.find((q) => q.sent_date) ?? quotes[0];
   const [qid, setQid] = useState<number | null>(initial?.id ?? null);
   const q = quotes.find((x) => x.id === qid) ?? null;
@@ -3007,14 +3025,26 @@ function QuotePickModal({
     return m;
   }, [otherOrders]);
 
+  // 이 견적의 줄 상태(원장) — 라인 ID 로 찾는다.
+  const lineState = (it: PoWorkItem) => {
+    const lq = q ? ledgerOf(q.id) : null;
+    const lid = (it.lid || "").trim();
+    return lid && lq ? lq.lines.find((l) => l.lid === lid) ?? null : null;
+  };
   const defaultPicked = (rs: PoWorkItem[]) =>
-    new Set(rs.map((it, i) => (!isOptionRow(it) && !it.excluded && !orderedBy.has(lineKey(it)) ? i : -1)).filter((i) => i >= 0));
+    new Set(
+      rs
+        .map((it, i) =>
+          !isOptionRow(it) && !it.excluded && !orderedBy.has(lineKey(it)) && lineState(it)?.status !== "lost" ? i : -1
+        )
+        .filter((i) => i >= 0)
+    );
   const [picked, setPicked] = useState<Set<number>>(() => defaultPicked(rows));
   const [append, setAppend] = useState(false);
   useEffect(() => {
     setPicked(defaultPicked(rows));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  }, [rows, ledger]);
 
   const lineIdx = rows.map((it, i) => (isOptionRow(it) ? -1 : i)).filter((i) => i >= 0);
   const allOn = lineIdx.length > 0 && lineIdx.every((i) => picked.has(i));
@@ -3045,7 +3075,7 @@ function QuotePickModal({
         out.push(pendingTitle);
         pendingTitle = null;
       }
-      out.push({ ...it, excluded: undefined });
+      out.push({ ...it, excluded: undefined, src_qtn_id: q.id });
     });
     onLoad(q, out, append);
   }
@@ -3054,7 +3084,8 @@ function QuotePickModal({
     <Modal title="Load customer quote" onClose={onClose} form wide>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
         <div className="hint-inline">
-          Choose the quotation and the lines this P/O covers. Lines already in another order are marked and left unticked.
+          Choose the quotation and the lines this P/O covers. Lines already in another order, or marked lost, are left unticked.
+          A P/O that covers several quotations: load one, then load the next with “Append”.
         </div>
         <div style={{ overflowX: "auto" }}>
           <table className="mini" style={{ width: "100%" }}>
@@ -3082,7 +3113,13 @@ function QuotePickModal({
                   <td><b>{x.qtn_no || `#${x.id}`}</b></td>
                   <td>{x.date || "—"}</td>
                   <td>{x.sent_date || "—"}</td>
-                  <td>{tr(x.status)}</td>
+                  <td>
+                    {ledgerOf(x.id) ? (
+                      <QuoteLedgerBadge q={ledgerOf(x.id)!} />
+                    ) : (
+                      tr(x.status)
+                    )}
+                  </td>
                   <td style={{ textAlign: "right" }}>{countedItems(x.items).length}</td>
                   <td style={{ textAlign: "right" }}>
                     {x.currency} {fmt(Number(x.amount || 0))}
@@ -3137,6 +3174,10 @@ function QuotePickModal({
                           <span className="hint-inline">✓ {orderedBy.get(lineKey(it))!.join(", ")}</span>
                         ) : it.excluded ? (
                           <span className="hint-inline">excluded in quote</span>
+                        ) : lineState(it)?.status === "lost" ? (
+                          <span className="hint-inline">Lost{lineState(it)!.note ? ` · ${lineState(it)!.note}` : ""}</span>
+                        ) : lineState(it)?.status === "expired" ? (
+                          <span className="hint-inline">Quote expired</span>
                         ) : null}
                       </td>
                     </tr>

@@ -607,6 +607,9 @@ class Quotation(Base):
     items           = Column(JSON, default=list)
     terms           = Column(JSON, default=dict)
     status          = Column(SAEnum(QuotationStatus), default=QuotationStatus.DRAFT)
+    # 견적 줄 원장의 사람 표식 {줄 열쇠(lid 또는 pn:…): {"status": "lost"|"open", "note", "at", "by"}}.
+    # 발주 여부는 저장하지 않는다(오더 품목에서 계산 — _core.quote_line_ledger).
+    line_status     = Column(JSON)
     follow_up_level = Column(SAEnum(FollowUpLevel), default=FollowUpLevel.B)
     sent_date       = Column(String(10))
     sent_at         = Column(String(16))

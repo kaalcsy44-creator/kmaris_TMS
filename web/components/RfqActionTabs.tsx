@@ -79,6 +79,8 @@ import WorkTypeBadge from "./WorkTypeBadge";
 import FilterTable, { ColumnDef } from "./common/FilterTable";
 import { identityColumns, projectNoColumn, statusColumns } from "./common/identityColumns";
 import { RoundTag, RoundTodo, latestRoundRow } from "@/components/common/RfqRounds";
+import { QuoteLedgerBadge, QuoteLinesPanel } from "@/components/common/QuoteLedger";
+import type { QuoteLedger } from "@/lib/api";
 import VendorName from "./common/VendorName";
 import { invalidateVendorLogos } from "@/lib/vendorLogos";
 import { openPartnerPopup, partnerPopupHref } from "@/lib/partnerPopup";
@@ -1062,7 +1064,11 @@ function EmbeddedCustomerQuote({ rfqId, onChanged }: { rfqId: number | null; onC
   const [adding, setAdding] = useState(false);
   // Cancel(첫 견적) 시 폼을 초기화하려고 remount 하기 위한 key.
   const [formSeq, setFormSeq] = useState(0);
+  // 견적 줄 원장 — 칩마다 "Partial 4/14" 같은 꼬리표. loadSeq 가 바뀌면 원장도 다시 읽는다.
+  const [ledger, setLedger] = useState<QuoteLedger | null>(null);
+  const [loadSeq, setLoadSeq] = useState(0);
   const load = useCallback(() => {
+    setLoadSeq((n) => n + 1);
     fetchQuotationOverview()
       .then((d) => setRows(d.rows))
       .catch(() => setRows([]))
@@ -1095,7 +1101,16 @@ function EmbeddedCustomerQuote({ rfqId, onChanged }: { rfqId: number | null; onC
           <RecordPicker
             rows={mine}
             selectedId={selected.id}
-            label={(r) => <>{r.qtn_no || `Quote ${r.id}`}<RoundTag round={r.round} current={r.rfq_round} /></>}
+            label={(r) => {
+              const lq = ledger?.quotes.find((x) => x.id === r.id);
+              return (
+                <>
+                  {r.qtn_no || `Quote ${r.id}`}
+                  <RoundTag round={r.round} current={r.rfq_round} />
+                  {lq && lq.label !== "Open" && lq.label !== "Draft" ? <QuoteLedgerBadge q={lq} compact /> : null}
+                </>
+              );
+            }}
             onSelect={setSelId}
           />
         ) : (
@@ -1103,6 +1118,10 @@ function EmbeddedCustomerQuote({ rfqId, onChanged }: { rfqId: number | null; onC
             <CustomerName name={selected.customer || ""} />
             <b className="rec-doc-no">{selected.qtn_no || ""}</b>
             <RoundTag round={selected.round} current={selected.rfq_round} />
+            {(() => {
+              const lq = ledger?.quotes.find((x) => x.id === selected.id);
+              return lq && lq.label !== "Open" && lq.label !== "Draft" ? <QuoteLedgerBadge q={lq} compact /> : null;
+            })()}
           </span>
         )}
         {cmp.canCompare ? <CompareButton on={cmp.comparing} onToggle={cmp.toggle} /> : null}
@@ -1110,6 +1129,14 @@ function EmbeddedCustomerQuote({ rfqId, onChanged }: { rfqId: number | null; onC
         <button type="button" className="btn primary sm" onClick={() => setAdding(true)}>+ New quotation</button>
       </div>
       <RoundTodo rows={mine} text="not quoted yet. Press “+ New quotation”." />
+      {rfqId ? (
+        <QuoteLinesPanel
+          rfqId={rfqId}
+          canEdit={!editBlockReason("rfq", selected.assignee_id)}
+          refreshKey={loadSeq}
+          onLedger={setLedger}
+        />
+      ) : null}
       {cmp.comparing ? (
         <div className="vm-compare">
           {mine.map((q) => (

@@ -64,6 +64,7 @@ _MIGRATIONS = {
         "discount_pct": "FLOAT",
         "fx_rate": "FLOAT",
         "vendor_quote_id": "INTEGER",
+        "line_status": "JSON",          # 견적 줄 원장 사람 표식(lost/open)
     },
     "customers": {
         "contact_phone": "VARCHAR(50)",
