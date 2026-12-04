@@ -5982,7 +5982,10 @@ function CustomerQuoteAction({
 
   /** 기존 견적의 개정 번호 — 서버 추천("… revised", 이미 있으면 "revised 2")을 먼저 쓴다. */
   function revisedNoOf(no: string): string {
-    const hit = noSuggest.find((x) => x.note === `revision of ${no}`);
+    // 같은 뿌리(004 · 004 revised · 004 revised 2…)는 한 번호로 이어진다 — 서버가 이미 쓰인
+    // 번호를 건너뛴 다음 개정 번호를 뿌리별로 하나 준다.
+    const base = (v: string) => v.replace(/\s*(?:revised|rev\.?)\s*\d*\s*$/i, "").trim().toUpperCase();
+    const hit = noSuggest.find((x) => base(x.qtn_no) === base(no));
     return hit ? hit.qtn_no : `${no.replace(/\s*(?:revised|rev\.?)\s*\d*\s*$/i, "")} revised`;
   }
   // 재견적 — 고른 견적의 품목·가격 설정·조건을 그대로 옮기고 번호를 개정 번호로. 발송일과
