@@ -8,7 +8,7 @@ import { can } from "@/lib/auth";
 import { CustomersTab, VendorsTab, MakersTab, VesselsTab } from "@/app/settings/page";
 import type { PartnerNewFlow } from "@/app/settings/page";
 import PartnerNetworkScreen from "@/components/screens/PartnerNetworkScreen";
-import PartnerSearchResults, { invalidatePartnerSearch, type PartnerKind } from "@/components/screens/PartnerSearchResults";
+import PartnerSearchResults, { invalidatePartnerSearch, type PartnerKind, type PartnerOpen } from "@/components/screens/PartnerSearchResults";
 import { isPartnerPopup } from "@/lib/partnerPopup";
 
 // 상대처 명부 — 예전 Settings › Partners(Customer·Vendor·Maker 알약 전환)와 Settings › Vessels
@@ -80,20 +80,21 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
   // 통합 검색 — 세 명부(Customer·Vendor·Maker)를 한 번에. 검색어가 있으면 탭 내용 대신
   // 결과를 보여 주고, 결과의 꼬리표를 누르면 그 명부 탭으로 가서 회사 정보 창을 연다.
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<{ kind: PartnerKind; name: string; n: number } | null>(null);
+  const [open, setOpen] = useState<(PartnerOpen & { n: number }) | null>(null);
   const searching = q.trim().length > 0;
   // 탭을 오가며 고친 내용이 다음 검색에 보이게 — 검색을 새로 시작할 때 목록을 다시 받는다.
   useEffect(() => {
     if (!searching) invalidatePartnerSearch();
   }, [searching]);
-  function openFromSearch(kind: PartnerKind, name: string) {
-    setOpen((o) => ({ kind, name, n: (o?.n ?? 0) + 1 }));
+  function openFromSearch(target: PartnerOpen) {
+    setOpen((o) => ({ ...target, n: (o?.n ?? 0) + 1 }));
     setQ("");
-    setSide(kind);
+    setSide(target.kind);
   }
   // 고른 회사는 그 탭이 처음 그려질 때 한 번만 연다(탭이 다시 그려질 때 또 열리지 않게 key 로 묶는다).
   const openFor = (k: PartnerKind) => (open && open.kind === k ? open.name : undefined);
-  const tabKey = (k: PartnerKind) => (open && open.kind === k ? `${k}-${open.n}` : k);
+  const openVessel = open && open.kind === "vessels" ? open.id : undefined;
+  const tabKey = (k: PartnerKind | "vessels") => (open && open.kind === k ? `${k}-${open.n}` : k);
 
   function notify(msg: string) {
     setToast(msg);
@@ -167,7 +168,7 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
         <span className="psr-box">
           <input
             className="ms-search psr-input"
-            placeholder="🔍 Search customers, vendors, makers…"
+            placeholder="🔍 Search customers, vendors, makers, vessels…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }}
@@ -185,7 +186,7 @@ function Partners({ side, setSide }: { side: Side | null; setSide: (s: Side) => 
           {cur === "customers" && <CustomersTab key={tabKey("customers")} newFlow={flowFor("customers")} openCompany={openFor("customers")} />}
           {cur === "vendors" && <VendorsTab key={tabKey("vendors")} newFlow={flowFor("vendors")} openCompany={openFor("vendors")} />}
           {cur === "makers" && <MakersTab key={tabKey("makers")} newFlow={flowFor("makers")} openCompany={openFor("makers")} />}
-          {cur === "vessels" && <VesselsTab newFlow={flowFor("vessels")} />}
+          {cur === "vessels" && <VesselsTab key={tabKey("vessels")} newFlow={flowFor("vessels")} openVesselId={openVessel} />}
           {cur === "network" && <PartnerNetworkScreen />}
         </>
       )}

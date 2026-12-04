@@ -23653,3 +23653,5 @@ table.perm-matrix th.perm-role .perm-acct-add {
 .psr-kind.vendors { background: #f2faf4; border-color: #bfe0c8; color: #24623a; }
 .psr-kind.makers { background: #fbf6ee; border-color: #e7d3b0; color: #7a5520; }
 .psr-kind:hover { text-decoration: underline; }
+.psr-kind.vessels { background: #eef6fb; border-color: #b9d7ea; color: #1f5878; }
+.psr-ship { width: 20px; text-align: center; font-size: 14px; }

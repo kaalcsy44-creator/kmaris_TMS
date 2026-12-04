@@ -3815,7 +3815,7 @@ export function VendorsTab({ newFlow, openCompany }: { newFlow?: PartnerNewFlow;
   );
 }
 
-export function VesselsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
+export function VesselsTab({ newFlow, openVesselId }: { newFlow?: PartnerNewFlow; openVesselId?: number } = {}) {
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   useEffect(() => {
     fetchCustomers().then(setCustomers).catch(() => setCustomers([]));
@@ -3883,6 +3883,8 @@ export function VesselsTab({ newFlow }: { newFlow?: PartnerNewFlow } = {}) {
   return (
     <MasterSection<SettingsVessel>
       newFlow={newFlow}
+      openRowId={openVesselId}
+      hideSearch
       title="Vessel Management"
       // 예전엔 다섯 칸뿐이라 좌우 2열로 나눴다. 선주·ISM 관리사가 붙어 한 줄이 길어져
       // 이제 한 열로 둔다.
@@ -6498,6 +6500,7 @@ function MasterSection<T extends { id: number }>({
   scope,
   newFlow,
   hideSearch,
+  openRowId,
 }: {
   title: string;
   empty: T;
@@ -6629,6 +6632,8 @@ function MasterSection<T extends { id: number }>({
   newFlow?: PartnerNewFlow;
   /** 도구줄 검색칸을 감춘다 — Partners 화면은 세 명부를 한 번에 찾는 칸을 탭 줄에 둔다. */
   hideSearch?: boolean;
+  /** 목록을 처음 불러온 뒤 이 id 의 줄을 연다(Partners 통합 검색에서 고른 선박). */
+  openRowId?: number;
 }) {
   const NEW_ID = -1; // editId 센티넬: 신규 등록 편집기
   const [rows, setRows] = useState<T[]>([]);
@@ -6671,6 +6676,16 @@ function MasterSection<T extends { id: number }>({
   }
 
   useEffect(refresh, [reloadKey]);
+
+  // 통합 검색에서 고른 줄 — 목록이 처음 들어왔을 때 한 번만 연다.
+  const openRowDone = useRef(false);
+  useEffect(() => {
+    if (openRowDone.current || !openRowId || !rows.length) return;
+    openRowDone.current = true;
+    const hit = rows.find((r) => (r as { id?: number }).id === openRowId);
+    if (hit) openEdit(hit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, openRowId]);
 
   // 새로 불려 온 목록을 열려 있는 회사 창에 건넨다(group.onRowsSync 주석 참고).
   // 자리표를 만드는 데 필요한 값은 이 아래 render 에서 채워진다 — 효과는 그 뒤에
