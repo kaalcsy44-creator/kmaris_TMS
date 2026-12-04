@@ -1353,6 +1353,8 @@ export type ArRow = {
   tax_pi_no?: string;
   paid_done: boolean;
   paid_date: string;
+  ar_paid_date?: string;   // 이 청구서의 완납일(딜 10단계 완료일 paid_date 와 다름)
+  carry_next?: boolean;    // 다음 오더 때 받기 — 다른 딜의 PI·CI 로 받는다
   // 매입(AP) 진척 — 이 P/O 의 벤더 P/O 총건수 대비 완료 건수. 9·10·11 단계는
   // 매출(AR)·매입(AP)이 모두 끝나야 완료라, 남은 쪽을 화면에 표시하는 데 쓴다.
   ap_total: number;

@@ -157,6 +157,11 @@ def ar_overview(user: dict = Depends(get_current_user)):
                 "tax_pi_no": (pi.pi_no or "") if pi else "",
                 "paid_done": bool(sd.get("10")),
                 "paid_date": sd.get("10", "") or "",
+                # 이 청구서 자체의 완납일 — paid_date(딜 10단계 완료일)와 다르다. 추가 청구서
+                # (운임 등)는 딜이 끝난 뒤에 따로 받기도 해서, 화면은 청구서 기준으로 읽는다.
+                "ar_paid_date": r.paid_date or "",
+                # 다음 오더 때 받기로 한 청구서(다른 딜의 PI·CI 에 얹어 받는다).
+                "carry_next": bool(getattr(r, "carry_next", False)),
                 # 매입(AP) 진척 — 이 오더의 벤더 P/O 총건수 대비 청구서 수취·세금계산서
                 # 수취·지급 완료 건수. 셋 다 총건수와 같아야 9·10·11 단계가 완료된다.
                 **_ap_progress(po_ids_by_order.get(r.order_id, []), ap_by_po),

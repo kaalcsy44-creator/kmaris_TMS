@@ -1411,6 +1411,11 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const done = stage === 9 ? row.tax_issued : row.paid_done;
+  // 10단계는 딜 단위(paid_done)로 끝나지만 수금은 청구서마다다 — 딜이 끝난 뒤 따로 받는
+  // 추가 청구서(운임 등)는 딜이 "Paid" 여도 이 청구서는 아직 못 받았을 수 있다. 배지와
+  // 단추는 이 청구서 기준으로 말한다.
+  const invoiceOpen = stage === 10 && row.outstanding > 0.005;
+  const invoiceSettled = stage === 10 && !invoiceOpen && row.paid_amount > 0;
   // PI 로 갈음한 발행 — 되돌릴 수동 완료 기록이 없으므로 Undo 를 내밀면 안 된다
   // (눌러도 아무 변화가 없다). 대신 "무엇이 대신했는지" 를 적어 준다.
   const byPi = stage === 9 && !!row.tax_covered_by_pi;
@@ -1428,12 +1433,17 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
     row.paid_amount > 0 ? String(row.paid_amount) : row.outstanding > 0 ? String(row.outstanding) : ""
   );
   const [payDue, setPayDue] = useState(row.due_date || today());
-  const [paidAt, setPaidAt] = useState(localDateTime(row.paid_date) || nowLocal());
+  // 아직 한 푼도 안 받은 청구서면 입금일은 오늘부터 — 딜 10단계 완료일(다른 청구서로
+  // 끝난 날)을 채우면 그 날짜로 수금이 기록된다.
+  const [paidAt, setPaidAt] = useState(
+    (row.paid_amount > 0 ? localDateTime(row.ar_paid_date || row.paid_date) : "") || nowLocal()
+  );
   // 외화 입금은 은행이 수취수수료를 떼고 넣어 준다 — 통장에 찍힌 그대로 적으면 늘 몇
   // 달러가 모자라 부분수금이 되고, 그러면 완납일이 안 남아 수수료를 계산할 날짜조차
   // 없어진다. 그 수수료만큼은 못 받은 돈이 아니라 이미 나간 비용으로 본다.
   const foreign = (row.currency || "USD").toUpperCase() !== "KRW";
-  const [bankFee, setBankFee] = useState(true);
+  // 다른 딜의 청구서에 얹어 받은 돈은 그 입금에서 수수료가 이미 한 번 떼였다 — 기본으로 끈다.
+  const [bankFee, setBankFee] = useState(!row.carry_next);
   // 입금일 그날의 고시로 미리 계산해 보여 준다 — 저장하기 전에 얼마가 얹히는지 알도록.
   const payDay = (paidAt || "").slice(0, 10) || today();
   const [feeQuote, setFeeQuote] = useState<{ fee: number; rate: number; date: string } | null>(null);
@@ -1462,7 +1472,9 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
         if (text !== "") await recordArPayment(row.id, num(text), payDue, true, payDay, foreign && bankFee);
       }
       if (stage === 9) await setTaxIssued(row.order_id, flag, flag ? issuedAt : undefined);
-      else await completeOrderStage(row.order_id, 10, flag, flag ? paidAt : undefined);
+      // 딜이 이미 끝났는데 추가 청구서 수금만 적는 경우 — 딜 완료일은 그대로 둔다.
+      else if (!(flag && row.kind === "extra" && row.paid_done))
+        await completeOrderStage(row.order_id, 10, flag, flag ? paidAt : undefined);
       onChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Save failed");
@@ -1477,13 +1489,17 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
         {stage === 9 ? "Tax invoice issuance (to customer)" : "Payment"}
       </div>
       <div className="milestone-row" style={{ marginBottom: 10 }}>
-        <span className={`ar-badge${done ? "" : " overdue"}`}>
+        <span className={`ar-badge${(stage === 10 ? !invoiceOpen && done : done) ? "" : " overdue"}`}>
           {stage === 9
             ? (row.tax_issued
                 ? (notRequired ? "Not required — overseas customer (export)"
                   : byPi ? `Covered by Proforma Invoice${row.tax_pi_no ? ` ${row.tax_pi_no}` : ""}` : `Issued (${row.tax_issued_date || "done"})`)
                 : "Not issued")
-            : (row.paid_done ? `Paid (${row.paid_date || "done"})` : "Pending")}
+            : invoiceOpen
+              ? (row.paid_amount > 0 ? "Partly received" : "Not received")
+              : invoiceSettled
+                ? `Received (${(row.ar_paid_date || row.paid_date || "").slice(0, 10) || "done"})`
+                : (row.paid_done ? `Paid (${row.paid_date || "done"})` : "Pending")}
         </span>
         {stage === 10 ? (
           <span className="hint-inline" style={{ marginLeft: 10 }}>
@@ -1511,8 +1527,8 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
           ) : (
             <>
               <MoneyField label="Payment received (total)" value={amount} onChange={setAmount} />
-              <Field label="Payment date / due" value={payDue} onChange={setPayDue} type="date" />
-              <Field label="Paid at" value={paidAt} onChange={setPaidAt} type="datetime-local" />
+              <Field label="Due date" value={payDue} onChange={setPayDue} type="date" />
+              <Field label="Received on" value={paidAt} onChange={setPaidAt} type="datetime-local" />
             </>
           )}
         </div>
@@ -1529,6 +1545,13 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
               </span>
             ) : null}
           </label>
+        ) : null}
+        {stage === 10 && row.carry_next && invoiceOpen ? (
+          <p className="hint-inline ap-gate wait" style={{ display: "block", margin: "6px 0 0" }}>
+            This invoice was carried to the customer&apos;s next order. When that order&apos;s payment arrives, record
+            the amount here with the date it arrived — the next order&apos;s invoice does not include it, so it is
+            collected only on this invoice.
+          </p>
         ) : null}
         {stage === 10 ? (
           <p className="hint-inline" style={{ display: "block", margin: "6px 0 0" }}>
@@ -1558,9 +1581,11 @@ function MilestoneBar({ row, stage, onChanged }: { row: ArRow; stage: StageTab; 
         ) : (
           <>
             <button className="btn primary" disabled={busy} onClick={() => complete(true)}>
-              {busy ? "Working…" : done
-                ? (stage === 9 ? "Save issued date" : "Save paid date")
-                : (stage === 9 ? "Complete tax invoice issuance" : "Complete payment")}
+              {busy ? "Working…" : stage === 10 && invoiceOpen && done
+                ? "Record payment"
+                : done
+                  ? (stage === 9 ? "Save issued date" : "Save payment")
+                  : (stage === 9 ? "Complete tax invoice issuance" : "Complete payment")}
             </button>
             {done && !byPi && !notRequired ? (
               <button className="btn" disabled={busy} onClick={() => complete(false)}>
